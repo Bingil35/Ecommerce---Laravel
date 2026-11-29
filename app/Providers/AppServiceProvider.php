@@ -2,9 +2,14 @@
 
 namespace App\Providers;
 
+use App\Models\Shop;
+use App\Models\User;
+use App\Policies\ShopPolicy;
+use App\Policies\UserPolicy;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -24,6 +29,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+        Gate::policy(Shop::class, ShopPolicy::class);
+        Gate::policy(User::class, UserPolicy::class);
+        Gate::before(fn (User $user) => ! $user->isActive() ? false : ($user->hasRole('ADMIN') ? true : null));
     }
 
     /**
