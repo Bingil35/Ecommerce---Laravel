@@ -59,7 +59,7 @@ class AuthorizationTest extends TestCase
     {
         $owner = $this->userWithRole('SHOP_OWNER');
         $other = $this->userWithRole('SHOP_OWNER');
-        $shop = Shop::create(['owner_user_id' => $owner->id, 'name' => 'Owner shop']);
+        $shop = Shop::create(['owner_user_id' => $owner->id, 'shop_name' => 'Owner shop']);
 
         $this->assertTrue(Gate::forUser($owner)->allows('view', $owner));
         $this->assertFalse(Gate::forUser($owner)->allows('view', $other));
