@@ -50,7 +50,7 @@ function WelcomePanel() {
         <>
             <KalaLogo />
             <div className="mt-12">
-                <h2 className="text-3xl leading-tight font-bold text-kala-navy">
+                <h2 className="text-3xl leading-tight font-semibold tracking-tight text-kala-navy">
                     Chào mừng bạn
                     <br />
                     đến với Kala!
@@ -128,7 +128,7 @@ function RecoveryPanel() {
         <>
             <KalaLogo />
             <div className="mt-12">
-                <h2 className="text-3xl leading-tight font-bold text-kala-navy">
+                <h2 className="text-3xl leading-tight font-semibold tracking-tight text-kala-navy">
                     Tài khoản của bạn
                     <br />
                     luôn được bảo vệ

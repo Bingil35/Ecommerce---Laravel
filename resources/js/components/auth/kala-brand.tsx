@@ -9,7 +9,7 @@ export function KalaLogo({ className }: { className?: string }) {
     return (
         <span
             className={cn(
-                'inline-block text-3xl leading-none font-extrabold tracking-tight text-kala-navy',
+                'inline-block text-3xl leading-none font-bold tracking-tight text-kala-navy',
                 className,
             )}
         >
@@ -38,9 +38,7 @@ export function IllustrationPlaceholder({
                 className,
             )}
         >
-            <span className="text-4xl font-extrabold text-kala-blue/70">
-                Kala
-            </span>
+            <span className="text-4xl font-bold text-kala-blue/70">Kala</span>
         </div>
     );
 }

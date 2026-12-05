@@ -12,8 +12,11 @@ export default defineConfig({
             input: ['resources/css/app.css', 'resources/js/app.tsx'],
             refresh: true,
             fonts: [
-                bunny('Instrument Sans', {
-                    weights: [400, 500, 600],
+                // Be Vietnam Pro: font thiết kế cho tiếng Việt, nạp kèm subset
+                // `vietnamese` để chữ có dấu không phải mượn font hệ thống.
+                bunny('Be Vietnam Pro', {
+                    weights: [400, 500, 600, 700],
+                    subsets: ['latin', 'latin-ext', 'vietnamese'],
                 }),
             ],
         }),
