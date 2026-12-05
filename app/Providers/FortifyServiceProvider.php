@@ -7,6 +7,7 @@ use App\Actions\Fortify\ResetUserPassword;
 use App\Http\Responses\LoginResponse;
 use App\Http\Responses\PasswordResetLinkRequestedResponse;
 use App\Http\Responses\RegisterResponse;
+use App\Http\Responses\TooManyAttemptsResponse;
 use App\Http\Responses\VerifyEmailResponse;
 use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -121,14 +122,46 @@ class FortifyServiceProvider extends ServiceProvider
     }
 
     /**
-     * Configure rate limiting.
+     * Giới hạn tần suất cho các route xác thực.
+     *
+     * - login:          5 lần/phút theo email + IP (gắn qua config fortify.limiters.login)
+     * - register:       5 lần/10 phút theo IP (routes/auth.php)
+     * - password-email: 3 lần/phút theo email + IP và 10 lần/phút theo IP (routes/auth.php)
+     * - password-reset: 5 lần/phút theo IP cho POST /reset-password (routes/auth.php)
+     * - verification:   6 lần/phút theo người dùng cho gửi lại và mở link xác minh
+     *                   (gắn qua config fortify.limiters.verification)
+     *
+     * Khi vượt giới hạn: 429 + Retry-After, thông báo tiếng Việt (xem TooManyAttemptsResponse).
      */
     private function configureRateLimiting(): void
     {
-        RateLimiter::for('login', function (Request $request) {
+        $respond = fn (string $field) => fn (Request $request, array $headers) => TooManyAttemptsResponse::make($request, $headers, $field);
+
+        RateLimiter::for('login', function (Request $request) use ($respond) {
             $throttleKey = Str::transliterate(Str::lower((string) $request->input(Fortify::username())).'|'.$request->ip());
 
-            return Limit::perMinute(5)->by($throttleKey);
+            return Limit::perMinute(5)->by($throttleKey)->response($respond(Fortify::username()));
         });
+
+        RateLimiter::for('register', fn (Request $request) => Limit::perMinutes(10, 5)
+            ->by('register|'.$request->ip())
+            ->response($respond('email')));
+
+        RateLimiter::for('password-email', fn (Request $request) => [
+            Limit::perMinute(3)
+                ->by('password-email|'.Str::lower((string) $request->input(Fortify::email())).'|'.$request->ip())
+                ->response($respond(Fortify::email())),
+            Limit::perMinute(10)
+                ->by('password-email|'.$request->ip())
+                ->response($respond(Fortify::email())),
+        ]);
+
+        RateLimiter::for('password-reset', fn (Request $request) => Limit::perMinute(5)
+            ->by('password-reset|'.$request->ip())
+            ->response($respond(Fortify::email())));
+
+        RateLimiter::for('verification', fn (Request $request) => Limit::perMinute(6)
+            ->by('verification|'.($request->user()?->getAuthIdentifier() ?? $request->ip()))
+            ->response($respond('email')));
     }
 }

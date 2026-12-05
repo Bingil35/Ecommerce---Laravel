@@ -116,6 +116,9 @@ return [
 
     'limiters' => [
         'login' => 'login',
+        'verification' => 'verification',
+        // register / forgot-password / reset-password không có khóa cấu hình ở Fortify,
+        // limiter của chúng được gắn trong routes/auth.php.
     ],
 
     /*
