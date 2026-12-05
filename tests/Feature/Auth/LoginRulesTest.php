@@ -5,6 +5,7 @@ namespace Tests\Feature\Auth;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -58,6 +59,30 @@ class LoginRulesTest extends TestCase
         $this->post(route('login.store'), ['email' => 'CASE@Example.test', 'password' => 'password']);
 
         $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_remember_me_sets_a_recaller_cookie_backed_by_remember_token(): void
+    {
+        $user = User::factory()->create(['remember_token' => null]);
+
+        $response = $this->post(route('login.store'), [
+            'email' => $user->email,
+            'password' => 'password',
+            'remember' => 'on',
+        ]);
+
+        $recaller = Auth::guard('web')->getRecallerName();
+        $response->assertCookie($recaller);
+        $this->assertNotNull($token = $user->fresh()->remember_token);
+        $this->assertStringContainsString($token, $response->getCookie($recaller)->getValue());
+    }
+
+    public function test_login_without_remember_sets_no_recaller_cookie(): void
+    {
+        $user = User::factory()->create();
+
+        $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
+            ->assertCookieMissing(Auth::guard('web')->getRecallerName());
     }
 
     public function test_json_login_returns_redirect_target(): void

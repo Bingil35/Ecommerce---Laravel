@@ -121,4 +121,23 @@ class PasswordResetRulesTest extends TestCase
         $this->post(route('login.store'), ['email' => $user->email, 'password' => 'NewPassword123']);
         $this->assertAuthenticatedAs($user);
     }
+
+    public function test_resetting_the_password_does_not_unlock_an_inactive_account(): void
+    {
+        $user = User::factory()->create(['status' => User::STATUS_INACTIVE]);
+
+        $this->postJson(route('password.update'), [
+            'token' => Password::broker()->createToken($user),
+            'email' => $user->email,
+            'password' => 'NewPassword123',
+            'password_confirmation' => 'NewPassword123',
+        ])->assertOk();
+
+        $this->assertSame(User::STATUS_INACTIVE, $user->fresh()->status);
+
+        $this->postJson(route('login.store'), ['email' => $user->email, 'password' => 'NewPassword123'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email' => trans('auth.inactive')]);
+        $this->assertGuest();
+    }
 }
