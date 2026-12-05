@@ -48,6 +48,12 @@ class RateLimitTest extends TestCase
             ->assertRedirect(route('login'))
             ->assertHeader('Retry-After')
             ->assertSessionHasErrors('email');
+
+        // Frontend không đọc được Retry-After sau redirect nên số giây được gửi qua Inertia flash.
+        $flash = session('inertia.flash_data');
+        $this->assertSame('email', $flash['retry_after']['field'] ?? null);
+        $this->assertGreaterThan(0, $flash['retry_after']['seconds'] ?? 0);
+        $this->assertLessThanOrEqual(60, $flash['retry_after']['seconds']);
     }
 
     public function test_registration_is_limited_per_ip(): void
