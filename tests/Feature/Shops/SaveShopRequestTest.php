@@ -79,7 +79,7 @@ class SaveShopRequestTest extends TestCase
         ]));
     }
 
-    public function test_shop_data_maps_fields_to_columns_and_omits_images_that_were_not_sent()
+    public function test_shop_data_maps_fields_to_columns_and_never_takes_image_urls()
     {
         $data = $this->resolvedRequest([
             'shopName' => 'Shop A',
@@ -96,8 +96,13 @@ class SaveShopRequestTest extends TestCase
         $this->assertArrayNotHasKey('logo_url', $data);
         $this->assertArrayNotHasKey('banner_url', $data);
 
-        $withLogo = $this->resolvedRequest(['shopName' => 'Shop A', 'logoUrl' => '/storage/a.png'])->shopData();
-        $this->assertSame('/storage/a.png', $withLogo['logo_url']);
+        $withImages = $this->resolvedRequest([
+            'shopName' => 'Shop A',
+            'logoUrl' => '/storage/shops/another-shop/logo.png',
+            'bannerUrl' => 'https://example.com/banner.png',
+        ])->shopData();
+        $this->assertArrayNotHasKey('logo_url', $withImages);
+        $this->assertArrayNotHasKey('banner_url', $withImages);
     }
 
     public function test_invalid_input_throws_a_validation_exception_when_resolved()

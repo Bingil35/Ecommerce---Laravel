@@ -17,15 +17,14 @@ use Throwable;
  * Nghiệp vụ đăng ký và cập nhật hồ sơ cửa hàng (SCRUM-106 / SCRUM-107).
  * Quy tắc chuyển từ ShopService của bản Spring.
  *
- * @phpstan-type ShopData array{shop_name: string, phone?: string|null, email?: string|null, address?: string|null, address_province?: string|null, address_ward?: string|null, address_detail?: string|null, logo_url?: string|null, banner_url?: string|null}
+ * Logo và ảnh bìa chỉ được đặt qua updateImage() (file do hệ thống lưu), không nhận URL ảnh từ người dùng.
+ *
+ * @phpstan-type ShopData array{shop_name: string, phone?: string|null, email?: string|null, address?: string|null, address_province?: string|null, address_ward?: string|null, address_detail?: string|null}
  */
 class ShopService
 {
     /** Disk lưu ảnh cửa hàng; file được phục vụ qua /storage sau khi chạy php artisan storage:link. */
     public const IMAGE_DISK = 'public';
-
-    /** Tiền tố đường dẫn công khai của ảnh do hệ thống lưu (dùng để biết ảnh cũ nào được phép xóa). */
-    private const IMAGE_URL_PREFIX = '/storage/shops/';
 
     /**
      * Tạo cửa hàng mới ở trạng thái chờ duyệt cho tài khoản.
@@ -57,17 +56,12 @@ class ShopService
     }
 
     /**
-     * Cập nhật hồ sơ cửa hàng. Không đổi slug (giữ nguyên đường dẫn công khai) và không đổi trạng thái.
-     *
-     * Logo/ảnh bìa chỉ đổi qua updateImage(): form "Thông tin shop" của frontend gửi kèm logoUrl cũ,
-     * nếu nhận trường này thì lưu form sau khi vừa đổi ảnh sẽ trỏ ngược về file ảnh đã bị xóa.
+     * Cập nhật hồ sơ cửa hàng. Không đổi slug (giữ nguyên đường dẫn công khai), trạng thái và ảnh.
      *
      * @param  ShopData  $data
      */
     public function update(Shop $shop, array $data): Shop
     {
-        unset($data['logo_url'], $data['banner_url']);
-
         $shop->fill($this->profileAttributes($shop->owner, $data));
         $shop->save();
 
@@ -75,7 +69,7 @@ class ShopService
     }
 
     /**
-     * Lưu logo hoặc ảnh bìa mới cho cửa hàng và xóa ảnh cũ do hệ thống lưu trước đó.
+     * Lưu logo hoặc ảnh bìa mới cho cửa hàng, rồi xóa ảnh cũ nếu đó là ảnh hệ thống đã lưu cho chính cửa hàng này.
      * File đã được UploadShopImageRequest kiểm tra loại (theo nội dung) và dung lượng.
      *
      * @param  'logo'|'banner'  $kind
@@ -105,11 +99,25 @@ class ShopService
             throw $e;
         }
 
-        if (is_string($previousUrl) && str_starts_with($previousUrl, self::IMAGE_URL_PREFIX)) {
-            Storage::disk(self::IMAGE_DISK)->delete(Str::after($previousUrl, '/storage/'));
+        $previousPath = is_string($previousUrl) ? $this->ownUploadedImagePath($shop, $previousUrl) : null;
+
+        if ($previousPath !== null) {
+            Storage::disk(self::IMAGE_DISK)->delete($previousPath);
         }
 
         return $shop;
+    }
+
+    /**
+     * Đường dẫn trên disk của một ảnh do updateImage() lưu cho chính cửa hàng này, hoặc null nếu URL
+     * không phải ảnh như vậy (ảnh của cửa hàng khác, file khác trong storage, link ngoài, đường dẫn có "..").
+     * Chỉ ảnh khớp đúng mẫu "shops/{id cửa hàng}/{logo|banner}-{uuid}.{đuôi ảnh}" mới được phép xóa.
+     */
+    public function ownUploadedImagePath(Shop $shop, string $url): ?string
+    {
+        $pattern = '#^/storage/(shops/'.preg_quote($shop->id, '#').'/(?:logo|banner)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:jpe?g|png|gif|webp))$#';
+
+        return preg_match($pattern, $url, $matches) === 1 ? $matches[1] : null;
     }
 
     /**
@@ -131,8 +139,7 @@ class ShopService
     /**
      * Chuẩn hóa các trường hồ sơ:
      * - email để trống thì lấy email của chủ tài khoản;
-     * - nếu có tỉnh/xã/địa chỉ chi tiết thì ghép thành địa chỉ đầy đủ "chi tiết, xã, tỉnh";
-     * - logo/banner chỉ thay khi dữ liệu gửi lên có trường đó.
+     * - nếu có tỉnh/xã/địa chỉ chi tiết thì ghép thành địa chỉ đầy đủ "chi tiết, xã, tỉnh".
      *
      * @param  ShopData  $data
      * @return array<string, string|null>
@@ -149,7 +156,7 @@ class ShopService
             $address = $this->clean($data['address'] ?? null);
         }
 
-        $attributes = [
+        return [
             'shop_name' => trim($data['shop_name']),
             'phone' => $this->clean($data['phone'] ?? null),
             'email' => $this->clean($data['email'] ?? null) ?? $owner->email,
@@ -158,16 +165,6 @@ class ShopService
             'address_ward' => $ward,
             'address_detail' => $detail,
         ];
-
-        if (array_key_exists('logo_url', $data)) {
-            $attributes['logo_url'] = $this->clean($data['logo_url']);
-        }
-
-        if (array_key_exists('banner_url', $data)) {
-            $attributes['banner_url'] = $this->clean($data['banner_url']);
-        }
-
-        return $attributes;
     }
 
     private function clean(?string $value): ?string

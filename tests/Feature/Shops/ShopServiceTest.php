@@ -166,14 +166,48 @@ class ShopServiceTest extends TestCase
         $this->assertSame('/storage/shops/1/banner.png', $shop->banner_url);
     }
 
-    public function test_register_accepts_image_urls()
+    public function test_register_ignores_image_urls_given_by_the_client()
     {
         $shop = $this->service->register(User::factory()->create(), [
             'shop_name' => 'Shop có logo',
-            'logo_url' => '/storage/shops/tmp/logo.png',
+            'logo_url' => '/storage/shops/another-shop/logo.png',
+            'banner_url' => 'https://example.com/banner.png',
         ]);
 
-        $this->assertSame('/storage/shops/tmp/logo.png', $shop->logo_url);
-        $this->assertNull($shop->banner_url);
+        $this->assertNull($shop->fresh()?->logo_url);
+        $this->assertNull($shop->fresh()?->banner_url);
+    }
+
+    public function test_slugs_never_exceed_the_column_length_even_with_a_suffix()
+    {
+        $longName = str_repeat('a', 255);
+
+        $slugs = collect(range(1, 3))->map(
+            fn () => $this->service->register(User::factory()->create(), ['shop_name' => $longName])->slug
+        );
+
+        $this->assertSame(str_repeat('a', 255), $slugs[0]);
+        $this->assertSame(str_repeat('a', 253).'-2', $slugs[1]);
+        $this->assertSame(str_repeat('a', 253).'-3', $slugs[2]);
+        $slugs->each(fn (string $slug) => $this->assertLessThanOrEqual(Shop::SLUG_MAX_LENGTH, strlen($slug)));
+    }
+
+    public function test_a_name_whose_slug_grows_longer_than_the_name_is_cut_to_the_column_length()
+    {
+        // "Æ" thành "ae": tên 200 ký tự cho slug 400 ký tự nếu không cắt.
+        $shop = $this->service->register(User::factory()->create(), ['shop_name' => str_repeat('Æ', 200)]);
+
+        $this->assertSame(Shop::SLUG_MAX_LENGTH, strlen($shop->slug));
+    }
+
+    public function test_cut_slugs_do_not_end_with_a_dash_before_the_suffix()
+    {
+        // Phần gốc sau khi cắt kết thúc bằng "-" thì phải bỏ dấu này trước khi thêm "-2".
+        $name = str_repeat('a', 252).' bcd';
+        $first = $this->service->register(User::factory()->create(), ['shop_name' => $name])->slug;
+        $second = $this->service->register(User::factory()->create(), ['shop_name' => $name])->slug;
+
+        $this->assertSame(str_repeat('a', 252).'-bc', $first);
+        $this->assertSame(str_repeat('a', 252).'-2', $second);
     }
 }

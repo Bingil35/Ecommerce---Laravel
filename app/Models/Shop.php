@@ -93,23 +93,32 @@ class Shop extends Model
         });
     }
 
+    /** Độ dài tối đa của cột slug (VARCHAR(255)). */
+    public const SLUG_MAX_LENGTH = 255;
+
     /**
      * Sinh slug không trùng từ tên cửa hàng: "ten-shop", "ten-shop-2", "ten-shop-3"...
-     * Tên không có chữ/số nào thì dùng "shop" làm gốc.
+     * Tên không có chữ/số nào thì dùng "shop" làm gốc. Slug luôn tối đa 255 ký tự: phần gốc được
+     * cắt bớt cho vừa hậu tố (MySQL chế độ strict từ chối giá trị dài hơn cột).
      */
     public static function uniqueSlugFor(string $name): string
     {
         $base = Str::slug($name);
         $base = $base === '' ? 'shop' : $base;
 
-        $slug = $base;
+        $slug = self::fitSlug($base, '');
         $suffix = 2;
 
         while (static::query()->where('slug', $slug)->exists()) {
-            $slug = $base.'-'.$suffix++;
+            $slug = self::fitSlug($base, '-'.$suffix++);
         }
 
         return $slug;
+    }
+
+    private static function fitSlug(string $base, string $ending): string
+    {
+        return rtrim(substr($base, 0, self::SLUG_MAX_LENGTH - strlen($ending)), '-').$ending;
     }
 
     /** @return BelongsTo<User, $this> */

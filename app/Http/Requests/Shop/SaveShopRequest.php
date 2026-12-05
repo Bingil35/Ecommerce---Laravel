@@ -12,6 +12,9 @@ use Illuminate\Support\Str;
  *
  * Tên trường dùng camelCase để khớp với CreateShopRequest của frontend React
  * (frontend/src/services/shop/shopTypes.ts).
+ *
+ * logoUrl / bannerUrl gửi lên bị bỏ qua: ảnh cửa hàng chỉ được đặt qua API upload
+ * (POST /api/shop-owner/shop/me/images), để không ai trỏ logo vào file của cửa hàng khác.
  */
 class SaveShopRequest extends FormRequest
 {
@@ -47,8 +50,6 @@ class SaveShopRequest extends FormRequest
             'addressProvince' => ['nullable', 'string', 'max:120', 'required_with:addressWard,addressDetail'],
             'addressWard' => ['nullable', 'string', 'max:160', 'required_with:addressProvince,addressDetail'],
             'addressDetail' => ['nullable', 'string', 'max:1000'],
-            'logoUrl' => ['nullable', 'string', 'max:2048'],
-            'bannerUrl' => ['nullable', 'string', 'max:2048'],
         ];
     }
 
@@ -72,13 +73,12 @@ class SaveShopRequest extends FormRequest
 
     /**
      * Dữ liệu đã kiểm tra, đổi sang tên cột của bảng shops.
-     * logo_url / banner_url chỉ có mặt khi request gửi lên, để cập nhật thông tin không xóa mất ảnh cũ.
      *
-     * @return array{shop_name: string, phone: string|null, email: string|null, address: string|null, address_province: string|null, address_ward: string|null, address_detail: string|null, logo_url?: string|null, banner_url?: string|null}
+     * @return array{shop_name: string, phone: string|null, email: string|null, address: string|null, address_province: string|null, address_ward: string|null, address_detail: string|null}
      */
     public function shopData(): array
     {
-        $data = [
+        return [
             'shop_name' => (string) $this->validated('shopName'),
             'phone' => $this->validatedString('phone'),
             'email' => $this->validatedString('email'),
@@ -87,16 +87,6 @@ class SaveShopRequest extends FormRequest
             'address_ward' => $this->validatedString('addressWard'),
             'address_detail' => $this->validatedString('addressDetail'),
         ];
-
-        if ($this->has('logoUrl')) {
-            $data['logo_url'] = $this->validatedString('logoUrl');
-        }
-
-        if ($this->has('bannerUrl')) {
-            $data['banner_url'] = $this->validatedString('bannerUrl');
-        }
-
-        return $data;
     }
 
     private function validatedString(string $key): ?string

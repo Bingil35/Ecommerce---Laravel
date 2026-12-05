@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Tests\Feature\Shops\Concerns\CreatesImageUploads;
 use Tests\TestCase;
 
@@ -113,5 +114,51 @@ class ShopImageUploadTest extends TestCase
 
         $disk->assertExists('other/keep.png');
         $this->assertStringStartsWith("/storage/shops/{$shop->id}/banner-", (string) $shop->fresh()?->banner_url);
+    }
+
+    public function test_an_image_stored_for_another_shop_is_never_deleted()
+    {
+        Storage::fake(ShopService::IMAGE_DISK);
+        $disk = Storage::disk(ShopService::IMAGE_DISK);
+        $victim = Shop::factory()->create();
+        $victimFile = "shops/{$victim->id}/logo-".Str::uuid()->toString().'.png';
+        $disk->put($victimFile, 'x');
+
+        // Dù logo_url của cửa hàng tấn công bị trỏ vào file của cửa hàng khác, thay ảnh không được xóa file đó.
+        $attacker = Shop::factory()->create();
+        $attacker->forceFill(['logo_url' => '/storage/'.$victimFile])->save();
+
+        (new ShopService)->updateImage($attacker, 'logo', $this->png());
+
+        $disk->assertExists($victimFile);
+    }
+
+    public function test_only_files_saved_by_the_upload_inside_the_shop_folder_count_as_its_own()
+    {
+        $service = new ShopService;
+        $shop = Shop::factory()->create();
+        $other = Shop::factory()->create();
+        $uuid = Str::uuid()->toString();
+
+        $this->assertSame(
+            "shops/{$shop->id}/logo-{$uuid}.png",
+            $service->ownUploadedImagePath($shop, "/storage/shops/{$shop->id}/logo-{$uuid}.png")
+        );
+        $this->assertSame(
+            "shops/{$shop->id}/banner-{$uuid}.webp",
+            $service->ownUploadedImagePath($shop, "/storage/shops/{$shop->id}/banner-{$uuid}.webp")
+        );
+
+        foreach ([
+            "/storage/shops/{$other->id}/logo-{$uuid}.png",          // cửa hàng khác
+            "/storage/shops/{$shop->id}/../{$other->id}/logo-{$uuid}.png", // đi vòng qua ".."
+            "/storage/shops/{$shop->id}/notes.txt",                  // không phải file do upload tạo
+            "/storage/shops/{$shop->id}/logo-{$uuid}.php",           // đuôi không phải ảnh
+            "/storage/shops/{$shop->id}/sub/logo-{$uuid}.png",       // thư mục con
+            "https://cdn.example.com/shops/{$shop->id}/logo-{$uuid}.png",
+            '/storage/other/keep.png',
+        ] as $url) {
+            $this->assertNull($service->ownUploadedImagePath($shop, $url), $url);
+        }
     }
 }
