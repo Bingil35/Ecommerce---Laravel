@@ -71,7 +71,7 @@ class AuthorizationTest extends TestCase
     public function test_inactive_accounts_cannot_authenticate_or_use_protected_routes(): void
     {
         $user = $this->userWithRole('CUSTOMER');
-        $user->update(['status' => 'INACTIVE']);
+        $user->forceFill(['status' => User::STATUS_INACTIVE])->save();
 
         $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
             ->assertSessionHasErrors('email');

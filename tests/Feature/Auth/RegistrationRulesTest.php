@@ -37,6 +37,16 @@ class RegistrationRulesTest extends TestCase
         Notification::assertSentTo($user, VerifyEmail::class);
     }
 
+    public function test_status_cannot_be_mass_assigned(): void
+    {
+        $user = User::factory()->create();
+
+        $user->fill(['status' => 'BANNED', 'name' => 'Đổi tên'])->save();
+
+        $this->assertSame('Đổi tên', $user->fresh()->name);
+        $this->assertSame(User::STATUS_ACTIVE, $user->fresh()->status);
+    }
+
     public function test_registration_returns_201_json_for_spa_clients(): void
     {
         $this->postJson(route('register.store'), [
