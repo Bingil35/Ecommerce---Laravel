@@ -58,7 +58,7 @@ class User extends Authenticatable implements MustVerifyEmail
     /** @return BelongsToMany<Role, $this> */
     public function roles(): BelongsToMany
     {
-        return $this->belongsToMany(Role::class, 'user_roles')->withTimestamps();
+        return $this->belongsToMany(Role::class, 'user_roles')->using(UserRole::class)->withTimestamps();
     }
 
     /** @return HasMany<Shop, $this> */
