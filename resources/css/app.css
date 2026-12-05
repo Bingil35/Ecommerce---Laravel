@@ -59,6 +59,21 @@
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-ring: var(--sidebar-ring);
+
+    /*
+     * Bảng màu thương hiệu Kala cho các màn xác thực (SCRUM-60), lấy theo
+     * docs/design/auth/*.png. Dùng qua class Tailwind: bg-kala-blue, text-kala-navy...
+     * kala-blue đậm hơn ảnh một chút để chữ trắng trên nút đạt tương phản WCAG AA (~5:1).
+     */
+    --color-kala-navy: #26246b;
+    --color-kala-blue: #3563e9;
+    --color-kala-blue-hover: #2a52c9;
+    --color-kala-blue-ring: #9db5f5;
+    --color-kala-panel: #edf2fe;
+    --color-kala-field: #eef3fd;
+    --color-kala-field-border: #cfdbf3;
+    --color-kala-page: #f6f8fd;
+    --color-kala-muted: #5b6475;
 }
 
 :root {
