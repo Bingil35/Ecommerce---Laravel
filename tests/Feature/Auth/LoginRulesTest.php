@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 class LoginRulesTest extends TestCase
@@ -49,6 +50,47 @@ class LoginRulesTest extends TestCase
         // Sai mật khẩu thì vẫn chỉ thấy thông báo chung, không lộ trạng thái tài khoản.
         $this->postJson(route('login.store'), ['email' => $user->email, 'password' => 'wrong-password'])
             ->assertJsonValidationErrors(['email' => 'Email hoặc mật khẩu không chính xác.']);
+        $this->assertGuest();
+    }
+
+    public function test_every_non_active_status_is_blocked_from_logging_in(): void
+    {
+        foreach ([...User::LOCKED_STATUSES, 'PENDING', 'active', ''] as $status) {
+            $user = User::factory()->create();
+            $user->forceFill(['status' => $status])->save();
+
+            $this->postJson(route('login.store'), ['email' => $user->email, 'password' => 'password'])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['email' => trans('auth.inactive')]);
+
+            $this->assertGuest();
+        }
+    }
+
+    public function test_lock_accepts_each_locked_status_and_rejects_others(): void
+    {
+        foreach (User::LOCKED_STATUSES as $status) {
+            $user = User::factory()->create();
+            $this->insertSession("s-{$status}", $user->id);
+
+            $user->lock($status);
+
+            $this->assertSame($status, $user->fresh()->status);
+            $this->assertDatabaseMissing('sessions', ['id' => "s-{$status}"]);
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        User::factory()->create()->lock(User::STATUS_ACTIVE);
+    }
+
+    public function test_banned_account_is_logged_out_mid_session(): void
+    {
+        $user = $this->userWithRole('CUSTOMER');
+        $this->actingAs($user);
+        $user->forceFill(['status' => User::STATUS_BANNED])->save();
+
+        $this->getJson(route('dashboard'))->assertForbidden();
+
         $this->assertGuest();
     }
 

@@ -14,6 +14,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 /**
  * @property int $id
@@ -39,7 +40,24 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public const STATUS_ACTIVE = 'ACTIVE';
 
+    /** Chưa kích hoạt hoặc bị vô hiệu hóa. */
     public const STATUS_INACTIVE = 'INACTIVE';
+
+    /** Bị tạm khóa (có thể mở lại). */
+    public const STATUS_SUSPENDED = 'SUSPENDED';
+
+    /** Bị cấm vĩnh viễn. */
+    public const STATUS_BANNED = 'BANNED';
+
+    /**
+     * Các trạng thái bị khóa hợp lệ. Đăng nhập chỉ dựa vào isActive(): mọi giá trị
+     * khác ACTIVE (kể cả giá trị lạ không nằm trong danh sách này) đều bị chặn.
+     */
+    public const LOCKED_STATUSES = [
+        self::STATUS_INACTIVE,
+        self::STATUS_SUSPENDED,
+        self::STATUS_BANNED,
+    ];
 
     /**
      * Get the attributes that should be cast.
@@ -83,13 +101,19 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Khóa tài khoản: đặt trạng thái INACTIVE, đổi remember_token (vô hiệu cookie "ghi nhớ")
-     * và hủy mọi phiên đăng nhập đang tồn tại của người dùng.
+     * Khóa tài khoản: đặt một trạng thái khóa (mặc định INACTIVE), đổi remember_token
+     * (vô hiệu cookie "ghi nhớ") và hủy mọi phiên đăng nhập đang tồn tại của người dùng.
+     *
+     * @throws InvalidArgumentException nếu $status không thuộc LOCKED_STATUSES
      */
-    public function lock(): void
+    public function lock(string $status = self::STATUS_INACTIVE): void
     {
+        if (! in_array($status, self::LOCKED_STATUSES, true)) {
+            throw new InvalidArgumentException("Trạng thái khóa không hợp lệ: {$status}");
+        }
+
         $this->forceFill([
-            'status' => self::STATUS_INACTIVE,
+            'status' => $status,
             'remember_token' => Str::random(60),
         ])->save();
 
