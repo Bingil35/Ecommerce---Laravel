@@ -96,9 +96,24 @@ return [
         'users' => [
             'provider' => 'users',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
-            'expire' => 60,
-            'throttle' => 60,
+            // Token đặt lại mật khẩu hết hạn sau N phút và bị xóa ngay khi dùng thành công (dùng một lần).
+            'expire' => (int) env('AUTH_PASSWORD_RESET_EXPIRE', 60),
+            // Không tạo token mới cho cùng một email trong N giây.
+            'throttle' => (int) env('AUTH_PASSWORD_RESET_THROTTLE', 60),
         ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Email Verification
+    |--------------------------------------------------------------------------
+    |
+    | Số phút hiệu lực của đường dẫn xác minh email (URL có chữ ký).
+    |
+    */
+
+    'verification' => [
+        'expire' => (int) env('AUTH_VERIFICATION_EXPIRE', 60),
     ],
 
     /*
