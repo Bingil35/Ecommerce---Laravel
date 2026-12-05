@@ -76,3 +76,7 @@ id_ed25519*
 *.log
 /backups/
 /storage/backups/
+
+docs/
+
+docs/
