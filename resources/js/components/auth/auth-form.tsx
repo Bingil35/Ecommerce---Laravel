@@ -196,6 +196,10 @@ export function AuthCheckbox({
 /* Nút                                                                          */
 /* -------------------------------------------------------------------------- */
 
+/** Link chữ xanh (Quên mật khẩu?, Đăng ký...). */
+export const authLinkClass =
+    'rounded font-semibold text-kala-blue outline-none hover:underline focus-visible:ring-2 focus-visible:ring-kala-blue';
+
 export const primaryButtonClass =
     'inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-kala-blue px-6 text-sm font-semibold text-white shadow-lg shadow-kala-blue/25 transition-colors outline-none hover:bg-kala-blue-hover focus-visible:ring-4 focus-visible:ring-kala-blue-ring disabled:cursor-not-allowed disabled:opacity-60 disabled:shadow-none';
 

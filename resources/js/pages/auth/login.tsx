@@ -1,12 +1,27 @@
-import { Form, Head } from '@inertiajs/react';
-import InputError from '@/components/input-error';
-import PasswordInput from '@/components/password-input';
-import TextLink from '@/components/text-link';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Spinner } from '@/components/ui/spinner';
+import { Head, Link, useForm } from '@inertiajs/react';
+import { ArrowRight, Mail } from 'lucide-react';
+import type { FormEvent } from 'react';
+import { useEffect, useState } from 'react';
+import {
+    AuthAlert,
+    AuthCheckbox,
+    AuthField,
+    AuthHeading,
+    AuthPasswordField,
+    authLinkClass,
+    AuthSubmitButton,
+    SocialLogin,
+} from '@/components/auth/auth-form';
+import { formatWait, useRetryCountdown } from '@/hooks/use-retry-countdown';
+import {
+    clearSessionExpired,
+    focusFirstError,
+    hasRecentSessionExpiry,
+    httpErrorMessage,
+    isSessionExpired,
+    NETWORK_ERROR_MESSAGE,
+} from '@/lib/auth-form';
+import { cn } from '@/lib/utils';
 import { register } from '@/routes';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
@@ -16,99 +31,155 @@ type Props = {
     canResetPassword: boolean;
 };
 
+const FIELD_ORDER = ['email', 'password'] as const;
+
 export default function Login({ status, canResetPassword }: Props) {
+    const form = useForm({ email: '', password: '', remember: false });
+    const [generalError, setGeneralError] = useState<string | null>(null);
+    const [sessionExpired] = useState(hasRecentSessionExpiry);
+    const countdown = useRetryCountdown(() => form.clearErrors('email'));
+
+    useEffect(() => {
+        clearSessionExpired();
+    }, []);
+
+    // Thông báo 429 (chứa số giây lúc bị khóa) được thay bằng bộ đếm ngược ở đầu form.
+    const emailError = countdown.active ? undefined : form.errors.email;
+
+    const submit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+
+        if (form.processing || countdown.active) {
+            return;
+        }
+
+        setGeneralError(null);
+        form.submit(store(), {
+            onFinish: () => form.reset('password'),
+            onError: (errors) => focusFirstError(errors, FIELD_ORDER),
+            onHttpException: (response) => {
+                if (isSessionExpired(response.status)) {
+                    return;
+                }
+
+                setGeneralError(httpErrorMessage(response));
+
+                return false;
+            },
+            onNetworkError: () => {
+                setGeneralError(NETWORK_ERROR_MESSAGE);
+
+                return false;
+            },
+        });
+    };
+
     return (
         <>
-            <Head title="Log in" />
+            <Head title="Đăng nhập" />
 
-            <Form
-                {...store.form()}
-                resetOnSuccess={['password']}
-                className="flex flex-col gap-6"
-            >
-                {({ processing, errors }) => (
-                    <>
-                        <div className="grid gap-6">
-                            <div className="grid gap-2">
-                                <Label htmlFor="email">Email address</Label>
-                                <Input
-                                    id="email"
-                                    type="email"
-                                    name="email"
-                                    required
-                                    autoFocus
-                                    tabIndex={1}
-                                    autoComplete="email"
-                                    placeholder="email@example.com"
-                                />
-                                <InputError message={errors.email} />
-                            </div>
+            <AuthHeading
+                title="Đăng nhập"
+                description="Vui lòng đăng nhập để tiếp tục"
+            />
 
-                            <div className="grid gap-2">
-                                <div className="flex items-center">
-                                    <Label htmlFor="password">Password</Label>
-                                    {canResetPassword && (
-                                        <TextLink
-                                            href={request()}
-                                            className="ml-auto text-sm"
-                                            tabIndex={5}
-                                        >
-                                            Forgot your password?
-                                        </TextLink>
-                                    )}
-                                </div>
-                                <PasswordInput
-                                    id="password"
-                                    name="password"
-                                    required
-                                    tabIndex={2}
-                                    autoComplete="current-password"
-                                    placeholder="Password"
-                                />
-                                <InputError message={errors.password} />
-                            </div>
-
-                            <div className="flex items-center space-x-3">
-                                <Checkbox
-                                    id="remember"
-                                    name="remember"
-                                    tabIndex={3}
-                                />
-                                <Label htmlFor="remember">Remember me</Label>
-                            </div>
-
-                            <Button
-                                type="submit"
-                                className="mt-4 w-full"
-                                tabIndex={4}
-                                disabled={processing}
-                                data-test="login-button"
-                            >
-                                {processing && <Spinner />}
-                                Log in
-                            </Button>
-                        </div>
-
-                        <div className="text-center text-sm text-muted-foreground">
-                            Don't have an account?{' '}
-                            <TextLink href={register()} tabIndex={5}>
-                                Sign up
-                            </TextLink>
-                        </div>
-                    </>
+            <div className="mt-6 space-y-3 empty:hidden">
+                {sessionExpired && (
+                    <AuthAlert variant="info" title="Phiên làm việc đã hết hạn">
+                        Vui lòng đăng nhập lại để tiếp tục.
+                    </AuthAlert>
                 )}
-            </Form>
+                {status && <AuthAlert variant="success">{status}</AuthAlert>}
+                {countdown.active && (
+                    <AuthAlert variant="warning" title="Tạm khóa đăng nhập">
+                        Bạn đã thử quá nhiều lần. Vui lòng thử lại sau{' '}
+                        <strong>{formatWait(countdown.seconds)}</strong>.
+                    </AuthAlert>
+                )}
+                {generalError && (
+                    <AuthAlert variant="error">{generalError}</AuthAlert>
+                )}
+            </div>
 
-            {status && (
-                <div className="mb-4 text-center text-sm font-medium text-green-600">
-                    {status}
+            <form onSubmit={submit} className="mt-8 space-y-4">
+                <AuthField
+                    id="email"
+                    name="email"
+                    type="email"
+                    label="Email"
+                    hideLabel
+                    icon={Mail}
+                    placeholder="Email"
+                    autoComplete="email"
+                    inputMode="email"
+                    autoFocus
+                    required
+                    value={form.data.email}
+                    onChange={(event) =>
+                        form.setData('email', event.target.value)
+                    }
+                    error={emailError}
+                />
+
+                <AuthPasswordField
+                    id="password"
+                    name="password"
+                    label="Mật khẩu"
+                    hideLabel
+                    placeholder="Mật khẩu"
+                    autoComplete="current-password"
+                    required
+                    value={form.data.password}
+                    onChange={(event) =>
+                        form.setData('password', event.target.value)
+                    }
+                    error={form.errors.password}
+                />
+
+                <div className="flex items-center justify-between gap-4 pt-1">
+                    <AuthCheckbox
+                        id="remember"
+                        name="remember"
+                        label="Nhớ tài khoản"
+                        checked={form.data.remember}
+                        onChange={(event) =>
+                            form.setData('remember', event.target.checked)
+                        }
+                    />
+                    {canResetPassword && (
+                        <Link
+                            href={request()}
+                            className={cn(authLinkClass, 'text-sm font-medium')}
+                        >
+                            Quên mật khẩu?
+                        </Link>
+                    )}
                 </div>
-            )}
+
+                <AuthSubmitButton
+                    processing={form.processing}
+                    processingLabel="Đang đăng nhập..."
+                    disabled={countdown.active}
+                    icon={ArrowRight}
+                    className="mt-4"
+                    data-test="login-button"
+                >
+                    Đăng nhập
+                </AuthSubmitButton>
+            </form>
+
+            <div className="mt-8 empty:hidden">
+                <SocialLogin label="Hoặc đăng nhập với" />
+            </div>
+
+            <p className="mt-8 text-center text-sm text-kala-muted">
+                Chưa có tài khoản?{' '}
+                <Link href={register()} className={authLinkClass}>
+                    Đăng ký
+                </Link>
+            </p>
         </>
     );
 }
 
-Login.layout = {
-    title: 'Log in to your account',
-    description: 'Enter your email and password below to log in',
-};
+Login.layout = { panel: 'welcome' };

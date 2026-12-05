@@ -96,16 +96,20 @@ export function passwordHint(passwordRules?: string): string | undefined {
 }
 
 /**
- * Đọc và xóa dấu "phiên vừa hết hạn" do app.tsx ghi lại. Bỏ qua dấu cũ hơn 2 phút
- * (ví dụ người dùng thực ra vẫn đăng nhập nên bị chuyển khỏi /login).
+ * Có dấu "phiên vừa hết hạn" do app.tsx ghi lại hay không. Hàm thuần (chỉ đọc) để dùng được
+ * làm initializer của useState dưới StrictMode; xóa dấu bằng clearSessionExpired().
+ * Bỏ qua dấu cũ hơn 2 phút (ví dụ người dùng thực ra vẫn đăng nhập nên không thấy /login).
  */
-export function consumeSessionExpired(): boolean {
+export function hasRecentSessionExpiry(): boolean {
     if (typeof window === 'undefined') {
         return false;
     }
 
     const value = window.sessionStorage.getItem(SESSION_EXPIRED_KEY);
-    window.sessionStorage.removeItem(SESSION_EXPIRED_KEY);
 
     return value !== null && Date.now() - Number(value) < 2 * 60 * 1000;
+}
+
+export function clearSessionExpired(): void {
+    window.sessionStorage.removeItem(SESSION_EXPIRED_KEY);
 }
