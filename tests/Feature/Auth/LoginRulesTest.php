@@ -85,6 +85,32 @@ class LoginRulesTest extends TestCase
             ->assertCookieMissing(Auth::guard('web')->getRecallerName());
     }
 
+    public function test_successful_login_records_last_login_at_without_touching_updated_at(): void
+    {
+        $user = User::factory()->create(['updated_at' => now()->subDay()]);
+        $updatedAt = $user->fresh()->updated_at;
+        $this->freezeSecond();
+
+        $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password']);
+
+        $this->assertAuthenticatedAs($user);
+        $this->assertTrue($user->fresh()->last_login_at->equalTo(now()));
+        $this->assertTrue($user->fresh()->updated_at->equalTo($updatedAt));
+    }
+
+    public function test_failed_or_blocked_login_does_not_record_last_login_at(): void
+    {
+        $user = User::factory()->create();
+        $locked = User::factory()->create(['status' => User::STATUS_INACTIVE]);
+
+        $this->post(route('login.store'), ['email' => $user->email, 'password' => 'wrong-password']);
+        $this->post(route('login.store'), ['email' => $locked->email, 'password' => 'password']);
+
+        $this->assertGuest();
+        $this->assertNull($user->fresh()->last_login_at);
+        $this->assertNull($locked->fresh()->last_login_at);
+    }
+
     public function test_json_login_returns_redirect_target(): void
     {
         $user = $this->userWithRole('CUSTOMER');
