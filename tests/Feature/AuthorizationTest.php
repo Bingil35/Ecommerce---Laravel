@@ -26,8 +26,8 @@ class AuthorizationTest extends TestCase
         $this->post(route('register.store'), [
             'name' => 'New Customer',
             'email' => 'new-customer@example.test',
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'Password123',
+            'password_confirmation' => 'Password123',
         ])->assertRedirect(route('dashboard', absolute: false));
 
         $user = User::where('email', 'new-customer@example.test')->firstOrFail();

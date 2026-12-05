@@ -45,14 +45,19 @@ class AppServiceProvider extends ServiceProvider
             app()->isProduction(),
         );
 
-        Password::defaults(fn (): ?Password => app()->isProduction()
+        // Mọi môi trường: tối thiểu 8 ký tự, có chữ hoa, chữ thường và chữ số.
+        // Production: tối thiểu 12 ký tự, thêm ký tự đặc biệt và kiểm tra rò rỉ (HIBP).
+        Password::defaults(fn (): Password => app()->isProduction()
             ? Password::min(12)
                 ->mixedCase()
                 ->letters()
                 ->numbers()
                 ->symbols()
                 ->uncompromised()
-            : null,
+            : Password::min(8)
+                ->mixedCase()
+                ->letters()
+                ->numbers(),
         );
     }
 }
