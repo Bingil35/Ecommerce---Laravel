@@ -142,6 +142,8 @@ return [
     |
     */
 
+    // SCRUM-59 chỉ bật đăng ký, quên/đặt lại mật khẩu và xác minh email.
+    // Không bật twoFactorAuthentication / updateProfileInformation / updatePasswords (SCRUM-62).
     'features' => [
         Features::registration(),
         Features::resetPasswords(),
