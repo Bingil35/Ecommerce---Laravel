@@ -131,10 +131,12 @@ class User extends Authenticatable implements MustVerifyEmail
      * Xóa toàn bộ phiên của người dùng trong bảng sessions (SESSION_DRIVER=database).
      * Dùng khi khóa tài khoản và sau khi đặt lại mật khẩu.
      */
-    public function terminateSessions(): void
+    public function terminateSessions(?string $exceptSessionId = null): void
     {
-        DB::table(config('session.table', 'sessions'))
+        DB::connection(config('session.connection'))
+            ->table(config('session.table', 'sessions'))
             ->where('user_id', $this->getKey())
+            ->when($exceptSessionId != null, fn ($query) => $query->where('id', '!=', $exceptSessionId))
             ->delete();
     }
 }
