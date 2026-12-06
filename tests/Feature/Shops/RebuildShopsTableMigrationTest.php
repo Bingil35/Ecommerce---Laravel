@@ -135,4 +135,112 @@ class RebuildShopsTableMigrationTest extends TestCase
         $this->assertTrue(Schema::hasColumn('shops', 'shop_name'));
         $this->assertSame(0, DB::table('shops')->count());
     }
+
+    /**
+     * Bảng có cấu trúc giống bảng shops tối giản cũ, dùng để dựng lại các tình huống dừng giữa chừng.
+     *
+     * @param  list<int>  $ownerIds
+     */
+    private function createLegacyShapedTable(string $name, array $ownerIds): void
+    {
+        Schema::create($name, function ($table) {
+            $table->id();
+            $table->foreignId('owner_user_id');
+            $table->string('name');
+            $table->timestamps();
+        });
+
+        foreach ($ownerIds as $ownerId) {
+            DB::table($name)->insert(['owner_user_id' => $ownerId, 'name' => "Shop {$ownerId}"]);
+        }
+    }
+
+    public function test_the_old_table_is_only_removed_after_the_swap_succeeds()
+    {
+        $migration = $this->rollBackToLegacyTable();
+        $owner = User::factory()->create();
+        DB::table('shops')->insert(['owner_user_id' => $owner->id, 'name' => 'Shop A']);
+
+        $migration->up();
+
+        $this->assertTrue(Schema::hasColumn('shops', 'shop_name'));
+        $this->assertFalse(Schema::hasTable('shops_legacy'));
+        $this->assertFalse(Schema::hasTable('shops_rebuilt'));
+        $this->assertSame([$owner->id], DB::table('shops')->pluck('owner_user_id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    public function test_a_leftover_replacement_table_from_a_failed_run_is_built_again()
+    {
+        $migration = $this->rollBackToLegacyTable();
+        $owner = User::factory()->create();
+        DB::table('shops')->insert(['owner_user_id' => $owner->id, 'name' => 'Shop A']);
+        Schema::create('shops_rebuilt', function ($table) {
+            $table->id();
+            $table->string('half_done');
+        });
+
+        $migration->up();
+
+        $this->assertFalse(Schema::hasTable('shops_rebuilt'));
+        $this->assertSame('Shop A', Shop::query()->sole()->shop_name);
+    }
+
+    public function test_a_run_that_stopped_after_the_swap_is_finished_on_the_next_run()
+    {
+        $migration = $this->rollBackToLegacyTable();
+        $owner = User::factory()->create();
+        DB::table('shops')->insert(['owner_user_id' => $owner->id, 'name' => 'Shop A']);
+        $migration->up();
+
+        // Giả lập lần chạy trước dừng ngay sau khi hoán đổi: bảng cũ vẫn còn dưới tên shops_legacy.
+        $this->createLegacyShapedTable('shops_legacy', [$owner->id]);
+
+        $migration->up();
+
+        $this->assertFalse(Schema::hasTable('shops_legacy'));
+        $this->assertSame('Shop A', Shop::query()->sole()->shop_name);
+    }
+
+    public function test_a_mismatch_after_the_swap_gives_the_old_table_back()
+    {
+        $migration = $this->rollBackToLegacyTable();
+        $owner = User::factory()->create();
+        $missing = User::factory()->create();
+        DB::table('shops')->insert(['owner_user_id' => $owner->id, 'name' => 'Shop A']);
+        $migration->up();
+
+        // Bảng cũ có một cửa hàng mà bảng mới không có: phải trả bảng cũ lại cho ứng dụng.
+        $this->createLegacyShapedTable('shops_legacy', [$owner->id, $missing->id]);
+
+        try {
+            $migration->up();
+            $this->fail('Expected the migration to stop when the tables do not match.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Đã trả lại bảng shops cũ', $e->getMessage());
+        }
+
+        $this->assertTrue(Schema::hasColumn('shops', 'name'));
+        $this->assertSame(2, DB::table('shops')->count());
+        $this->assertTrue(Schema::hasColumn('shops_rebuilt', 'shop_name'));
+        $this->assertFalse(Schema::hasTable('shops_legacy'));
+    }
+
+    public function test_an_unexpected_shops_legacy_table_stops_before_any_change()
+    {
+        $migration = $this->rollBackToLegacyTable();
+        $owner = User::factory()->create();
+        DB::table('shops')->insert(['owner_user_id' => $owner->id, 'name' => 'Shop A']);
+        $this->createLegacyShapedTable('shops_legacy', [$owner->id]);
+
+        try {
+            $migration->up();
+            $this->fail('Expected the migration to stop when shops_legacy already exists.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('shops_legacy', $e->getMessage());
+        }
+
+        $this->assertTrue(Schema::hasColumn('shops', 'name'));
+        $this->assertSame(['Shop A'], DB::table('shops')->pluck('name')->all());
+        $this->assertFalse(Schema::hasTable('shops_rebuilt'));
+    }
 }

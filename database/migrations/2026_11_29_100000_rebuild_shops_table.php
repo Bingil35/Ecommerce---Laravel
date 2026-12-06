@@ -13,9 +13,16 @@ use Illuminate\Support\Str;
  * nghiệp vụ và các bảng sau (products, suborders, coupons, subcarts, conversations...) đều có
  * shop_id CHAR(36) trỏ vào shops.id.
  *
- * Dữ liệu cũ được giữ lại: mỗi cửa hàng cũ được chép sang bảng mới (id UUID mới, name → shop_name,
- * slug sinh từ tên, trạng thái PENDING để admin xét duyệt, giữ nguyên thời điểm tạo/cập nhật).
- * Bảng cũ chỉ bị xóa sau khi số bản ghi và danh sách chủ shop ở bảng mới khớp với bảng cũ.
+ * Cách thay bảng an toàn (MySQL không rollback được DDL theo nhóm):
+ *  1. Tạo bảng thay thế shops_rebuilt với đầy đủ cột, index, unique và khóa ngoại.
+ *  2. Chép dữ liệu cũ sang (id UUID mới, name → shop_name, slug từ tên, trạng thái PENDING,
+ *     giữ timestamps) rồi đối chiếu số bản ghi và danh sách chủ shop.
+ *  3. Hoán đổi tên trong MỘT lệnh: shops → shops_legacy, shops_rebuilt → shops. Không có lúc nào
+ *     ứng dụng thiếu bảng shops.
+ *  4. Đối chiếu lại bảng shops mới với shops_legacy; chỉ khi khớp mới xóa shops_legacy.
+ *     Không khớp thì hoán đổi ngược lại để ứng dụng dùng lại bảng cũ.
+ *
+ * Nếu lần chạy trước dừng giữa chừng, chạy lại migration sẽ tiếp tục từ đúng bước còn dở.
  *
  * Khác tài liệu có chủ ý: owner_user_id, shop_name và slug là NOT NULL vì cửa hàng nào cũng phải có
  * chủ, tên và đường dẫn công khai.
@@ -24,6 +31,13 @@ return new class extends Migration
 {
     private const NEW_TABLE = 'shops_rebuilt';
 
+    private const LEGACY_TABLE = 'shops_legacy';
+
+    private const FOREIGN_KEY = 'shops_owner_user_id_foreign';
+
+    /** Tên khóa ngoại tạm của bảng thay thế trên MySQL (tên khóa ngoại phải duy nhất trong cả database). */
+    private const TEMPORARY_FOREIGN_KEY = 'shops_rebuilt_owner_user_id_foreign';
+
     private const SLUG_MAX_LENGTH = 255;
 
     /**
@@ -31,6 +45,20 @@ return new class extends Migration
      */
     public function up(): void
     {
+        if (Schema::hasColumn('shops', 'shop_name')) {
+            // Lần chạy trước đã hoán đổi bảng nhưng chưa dọn xong.
+            $this->finishAfterSwap();
+
+            return;
+        }
+
+        if (Schema::hasTable(self::LEGACY_TABLE)) {
+            throw new RuntimeException(
+                'Không thể chuyển bảng shops: đã có bảng '.self::LEGACY_TABLE.' từ trước. '
+                .'Hãy kiểm tra và xử lý bảng này thủ công rồi chạy lại migration. Bảng shops chưa bị thay đổi.'
+            );
+        }
+
         $legacyShops = DB::table('shops')->orderBy('id')->get(['id', 'owner_user_id', 'name', 'created_at', 'updated_at']);
 
         $duplicateOwners = $legacyShops->countBy('owner_user_id')->filter(fn (int $count) => $count > 1)->keys();
@@ -42,32 +70,9 @@ return new class extends Migration
             );
         }
 
+        // Bảng thay thế còn sót từ lần chạy lỗi trước (chưa từng được hoán đổi, ứng dụng chưa dùng) thì tạo lại.
         Schema::dropIfExists(self::NEW_TABLE);
-
-        Schema::create(self::NEW_TABLE, function (Blueprint $table) {
-            $table->uuid('id')->primary();
-            $table->foreignId('owner_user_id');
-            $table->string('shop_name');
-            $table->string('slug');
-            $table->text('logo_url')->nullable();
-            $table->text('banner_url')->nullable();
-            $table->string('phone')->nullable();
-            $table->string('email')->nullable();
-            $table->text('address')->nullable();
-            $table->string('address_province')->nullable();
-            $table->string('address_ward')->nullable();
-            $table->text('address_detail')->nullable();
-            $table->decimal('rating_average', 18, 2)->default(0);
-            $table->integer('rating_count')->default(0);
-            $table->integer('followers_count')->default(0);
-            $table->string('status', 30)->default('PENDING');
-            $table->timestamps();
-
-            // Đặt sẵn tên index theo bảng shops để sau khi đổi tên bảng vẫn đúng quy ước của Laravel.
-            $table->unique('owner_user_id', 'shops_owner_user_id_unique');
-            $table->unique('slug', 'shops_slug_unique');
-            $table->index('status', 'shops_status_index');
-        });
+        $this->createReplacementTable();
 
         $usedSlugs = [];
         $rows = $legacyShops->map(function (object $shop) use (&$usedSlugs): array {
@@ -89,22 +94,15 @@ return new class extends Migration
             DB::table(self::NEW_TABLE)->insert($chunk->values()->all());
         }
 
-        $expectedOwners = $legacyShops->pluck('owner_user_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
-        $copiedOwners = DB::table(self::NEW_TABLE)->pluck('owner_user_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
-
-        if ($copiedOwners !== $expectedOwners) {
+        if ($this->ownersOf(self::NEW_TABLE) !== $this->ownersOf('shops')) {
             Schema::drop(self::NEW_TABLE);
 
             throw new RuntimeException('Dữ liệu chép sang bảng shops mới không khớp với bảng cũ. Bảng shops cũ được giữ nguyên.');
         }
 
-        Schema::drop('shops');
-        Schema::rename(self::NEW_TABLE, 'shops');
+        $this->renameTablesAtomically(['shops' => self::LEGACY_TABLE, self::NEW_TABLE => 'shops']);
 
-        // Thêm khóa ngoại sau khi bảng cũ đã bị xóa để tên shops_owner_user_id_foreign không bị trùng.
-        Schema::table('shops', function (Blueprint $table) {
-            $table->foreign('owner_user_id')->references('id')->on('users')->cascadeOnDelete();
-        });
+        $this->finishAfterSwap();
     }
 
     /**
@@ -132,6 +130,131 @@ return new class extends Migration
             $table->string('name');
             $table->timestamps();
         });
+    }
+
+    /**
+     * Bước 4: đối chiếu bảng mới với bảng cũ đã đổi tên, xóa bảng cũ khi khớp, rồi đặt tên khóa ngoại chuẩn.
+     */
+    private function finishAfterSwap(): void
+    {
+        if (Schema::hasTable(self::LEGACY_TABLE)) {
+            if ($this->ownersOf('shops') !== $this->ownersOf(self::LEGACY_TABLE)) {
+                // Bảng mới thiếu hoặc thừa cửa hàng so với bảng cũ: trả bảng cũ về cho ứng dụng.
+                $this->renameTablesAtomically(['shops' => self::NEW_TABLE, self::LEGACY_TABLE => 'shops']);
+
+                throw new RuntimeException(
+                    'Bảng shops mới không khớp với bảng cũ sau khi hoán đổi. Đã trả lại bảng shops cũ; '
+                    .'bảng mới được giữ ở '.self::NEW_TABLE.' để kiểm tra.'
+                );
+            }
+
+            Schema::drop(self::LEGACY_TABLE);
+        }
+
+        $this->useStandardForeignKeyName();
+    }
+
+    private function createReplacementTable(): void
+    {
+        $foreignKey = $this->isMysql() ? self::TEMPORARY_FOREIGN_KEY : self::FOREIGN_KEY;
+
+        Schema::create(self::NEW_TABLE, function (Blueprint $table) use ($foreignKey) {
+            $table->uuid('id')->primary();
+            $table->foreignId('owner_user_id');
+            $table->string('shop_name');
+            $table->string('slug');
+            $table->text('logo_url')->nullable();
+            $table->text('banner_url')->nullable();
+            $table->string('phone')->nullable();
+            $table->string('email')->nullable();
+            $table->text('address')->nullable();
+            $table->string('address_province')->nullable();
+            $table->string('address_ward')->nullable();
+            $table->text('address_detail')->nullable();
+            $table->decimal('rating_average', 18, 2)->default(0);
+            $table->integer('rating_count')->default(0);
+            $table->integer('followers_count')->default(0);
+            $table->string('status', 30)->default('PENDING');
+            $table->timestamps();
+
+            // Tên index đặt sẵn theo bảng shops để sau khi hoán đổi vẫn đúng quy ước của Laravel.
+            $table->unique('owner_user_id', 'shops_owner_user_id_unique');
+            $table->unique('slug', 'shops_slug_unique');
+            $table->index('status', 'shops_status_index');
+            $table->foreign('owner_user_id', $foreignKey)->references('id')->on('users')->cascadeOnDelete();
+        });
+    }
+
+    /**
+     * Trên MySQL, khóa ngoại của bảng thay thế mang tên tạm vì bảng cũ còn giữ tên chuẩn.
+     * Sau khi bảng cũ bị xóa: thêm khóa ngoại tên chuẩn trước, rồi mới bỏ khóa ngoại tạm,
+     * để không có lúc nào bảng shops thiếu khóa ngoại.
+     */
+    private function useStandardForeignKeyName(): void
+    {
+        if (! $this->isMysql()) {
+            return;
+        }
+
+        $names = array_column(Schema::getForeignKeys('shops'), 'name');
+
+        if (! in_array(self::FOREIGN_KEY, $names, true)) {
+            Schema::table('shops', function (Blueprint $table) {
+                $table->foreign('owner_user_id', self::FOREIGN_KEY)->references('id')->on('users')->cascadeOnDelete();
+            });
+        }
+
+        if (in_array(self::TEMPORARY_FOREIGN_KEY, $names, true)) {
+            Schema::table('shops', function (Blueprint $table) {
+                $table->dropForeign(self::TEMPORARY_FOREIGN_KEY);
+            });
+        }
+    }
+
+    /**
+     * Đổi tên nhiều bảng cùng lúc: MySQL dùng một lệnh RENAME TABLE (nguyên tử);
+     * các database hỗ trợ DDL trong transaction (SQLite, PostgreSQL) đổi tên trong một transaction.
+     *
+     * @param  array<string, string>  $renames  tên cũ => tên mới, theo thứ tự thực hiện
+     */
+    private function renameTablesAtomically(array $renames): void
+    {
+        if ($this->isMysql()) {
+            $prefix = DB::getTablePrefix();
+            $clauses = [];
+
+            foreach ($renames as $from => $to) {
+                $clauses[] = "`{$prefix}{$from}` TO `{$prefix}{$to}`";
+            }
+
+            DB::statement('RENAME TABLE '.implode(', ', $clauses));
+
+            return;
+        }
+
+        DB::transaction(function () use ($renames) {
+            foreach ($renames as $from => $to) {
+                Schema::rename($from, $to);
+            }
+        });
+    }
+
+    /**
+     * Danh sách owner_user_id (đã sắp xếp) của một bảng, dùng để đối chiếu hai bảng.
+     *
+     * @return list<int>
+     */
+    private function ownersOf(string $table): array
+    {
+        $owners = DB::table($table)->pluck('owner_user_id')->map(fn ($id) => (int) $id)->all();
+        sort($owners);
+
+        return $owners;
+    }
+
+    private function isMysql(): bool
+    {
+        return in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
     }
 
     /**
