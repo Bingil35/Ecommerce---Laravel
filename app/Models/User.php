@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Notifications\QueuedResetPassword;
+use App\Notifications\QueuedVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -12,6 +14,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 /**
  * @property int $id
@@ -19,19 +24,43 @@ use Illuminate\Support\Carbon;
  * @property string $email
  * @property Carbon|null $email_verified_at
  * @property string $password
+ * @property string $status
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
  * @property string|null $remember_token
+ * @property Carbon|null $last_login_at
+ * @property Carbon|null $terms_accepted_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'email', 'password', 'status'])]
+#[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
+
+    public const STATUS_ACTIVE = 'ACTIVE';
+
+    /** Chưa kích hoạt hoặc bị vô hiệu hóa. */
+    public const STATUS_INACTIVE = 'INACTIVE';
+
+    /** Bị tạm khóa (có thể mở lại). */
+    public const STATUS_SUSPENDED = 'SUSPENDED';
+
+    /** Bị cấm vĩnh viễn. */
+    public const STATUS_BANNED = 'BANNED';
+
+    /**
+     * Các trạng thái bị khóa hợp lệ. Đăng nhập chỉ dựa vào isActive(): mọi giá trị
+     * khác ACTIVE (kể cả giá trị lạ không nằm trong danh sách này) đều bị chặn.
+     */
+    public const LOCKED_STATUSES = [
+        self::STATUS_INACTIVE,
+        self::STATUS_SUSPENDED,
+        self::STATUS_BANNED,
+    ];
 
     /**
      * Get the attributes that should be cast.
@@ -42,14 +71,16 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'last_login_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
         ];
     }
 
-    /** @return BelongsToMany<Role, $this> */
+    /** @return BelongsToMany<Role, $this, UserRole> */
     public function roles(): BelongsToMany
     {
-        return $this->belongsToMany(Role::class, 'user_roles')->withTimestamps();
+        return $this->belongsToMany(Role::class, 'user_roles')->using(UserRole::class)->withTimestamps();
     }
 
     /** @return HasMany<Shop, $this> */
@@ -70,6 +101,62 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function isActive(): bool
     {
-        return $this->status === 'ACTIVE';
+        return $this->status === self::STATUS_ACTIVE;
+    }
+
+    /**
+     * Gửi mail đặt lại mật khẩu qua hàng đợi (xem QueuedResetPassword).
+     */
+    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    {
+        $this->notify(new QueuedResetPassword($token));
+    }
+
+    /**
+     * Gửi mail xác minh email qua hàng đợi (xem QueuedVerifyEmail).
+     */
+    public function sendEmailVerificationNotification(): void
+    {
+        $this->notify(new QueuedVerifyEmail);
+    }
+
+    /**
+     * Khóa tài khoản: đặt một trạng thái khóa (mặc định INACTIVE), đổi remember_token
+     * (vô hiệu cookie "ghi nhớ") và hủy mọi phiên đăng nhập đang tồn tại của người dùng.
+     *
+     * @throws InvalidArgumentException nếu $status không thuộc LOCKED_STATUSES
+     */
+    public function lock(string $status = self::STATUS_INACTIVE): void
+    {
+        if (! in_array($status, self::LOCKED_STATUSES, true)) {
+            throw new InvalidArgumentException("Trạng thái khóa không hợp lệ: {$status}");
+        }
+
+        $this->forceFill([
+            'status' => $status,
+            'remember_token' => Str::random(60),
+        ])->save();
+
+        $this->terminateSessions();
+    }
+
+    public function unlock(): void
+    {
+        $this->forceFill([
+            'status' => self::STATUS_ACTIVE,
+        ])->save();
+    }
+
+    /**
+     * Xóa toàn bộ phiên của người dùng trong bảng sessions (SESSION_DRIVER=database).
+     * Dùng khi khóa tài khoản và sau khi đặt lại mật khẩu.
+     */
+    public function terminateSessions(?string $exceptSessionId = null): void
+    {
+        DB::connection(config('session.connection'))
+            ->table(config('session.table', 'sessions'))
+            ->where('user_id', $this->getKey())
+            ->when($exceptSessionId != null, fn ($query) => $query->where('id', '!=', $exceptSessionId))
+            ->delete();
     }
 }
