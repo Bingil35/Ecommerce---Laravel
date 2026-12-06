@@ -4,7 +4,7 @@ namespace Tests\Feature\Auth;
 
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Auth\Notifications\VerifyEmail;
+use App\Notifications\QueuedVerifyEmail;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -39,7 +39,7 @@ class RegistrationRulesTest extends TestCase
         $this->assertFalse($user->hasVerifiedEmail());
         $this->assertSame(['CUSTOMER'], $user->roles()->pluck('name')->all());
         $this->assertAuthenticatedAs($user);
-        Notification::assertSentTo($user, VerifyEmail::class);
+        Notification::assertSentTo($user, QueuedVerifyEmail::class);
     }
 
     public function test_customer_role_is_stored_in_user_roles_with_a_uuid_primary_key(): void

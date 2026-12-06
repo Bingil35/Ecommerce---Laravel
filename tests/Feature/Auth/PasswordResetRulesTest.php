@@ -3,12 +3,16 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
+use App\Notifications\QueuedResetPassword;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class PasswordResetRulesTest extends TestCase
@@ -28,7 +32,7 @@ class PasswordResetRulesTest extends TestCase
         $this->assertSame($existing->json(), $missing->json());
         $this->assertSame($existing->json(), $throttled->json());
         $this->assertSame(['message' => trans('passwords.sent')], $existing->json());
-        Notification::assertSentToTimes($user, ResetPassword::class, 1);
+        Notification::assertSentToTimes($user, QueuedResetPassword::class, 1);
     }
 
     public function test_forgot_password_web_flow_flashes_the_same_status_for_unknown_email(): void
@@ -42,6 +46,26 @@ class PasswordResetRulesTest extends TestCase
             ->assertSessionHas('status', trans('passwords.sent'));
 
         Notification::assertNothingSent();
+    }
+
+    public function test_reset_link_is_queued_instead_of_sent_during_the_request(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+
+        $existing = $this->postJson(route('password.email'), ['email' => $user->email])->assertOk();
+        $missing = $this->postJson(route('password.email'), ['email' => 'nobody@example.test'])->assertOk();
+
+        $this->assertSame($existing->json(), $missing->json());
+        Queue::assertPushed(SendQueuedNotifications::class, fn (SendQueuedNotifications $job) => $job->notification instanceof QueuedResetPassword
+            && $job->notifiables->first()->is($user));
+        Queue::assertPushed(SendQueuedNotifications::class, 1);
+    }
+
+    public function test_queued_reset_link_payload_is_encrypted(): void
+    {
+        $this->assertInstanceOf(ShouldBeEncrypted::class, new QueuedResetPassword('token'));
+        $this->assertInstanceOf(ShouldQueue::class, new QueuedResetPassword('token'));
     }
 
     public function test_reset_token_can_only_be_used_once(): void
