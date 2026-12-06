@@ -4,6 +4,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
 
+// Công khai: phải đọc được khi chưa đăng nhập (liên kết từ form đăng ký).
+Route::inertia('dieu-khoan-su-dung', 'legal/terms')->name('terms');
+
 /*
 |--------------------------------------------------------------------------
 | Quy tắc truy cập cho người đã đăng nhập

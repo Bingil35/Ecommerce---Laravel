@@ -16,9 +16,10 @@ class CreateNewUser implements CreatesNewUsers
     /**
      * Validate and create a newly registered user.
      *
-     * Chỉ đọc name, email, password từ input. Mọi trường khác do client gửi
-     * (role, roles, status, email_verified_at...) đều bị bỏ qua: tài khoản mới
-     * luôn ACTIVE, chưa xác minh email và chỉ có vai trò CUSTOMER.
+     * Chỉ đọc name, email, password từ input; `terms` chỉ để kiểm tra người dùng đã
+     * đồng ý điều khoản sử dụng (lưu thời điểm vào terms_accepted_at, không lưu giá trị).
+     * Mọi trường khác do client gửi (role, roles, status, email_verified_at...) đều bị
+     * bỏ qua: tài khoản mới luôn ACTIVE, chưa xác minh email và chỉ có vai trò CUSTOMER.
      *
      * @param  array<string, mixed>  $input
      */
@@ -27,6 +28,7 @@ class CreateNewUser implements CreatesNewUsers
         $validated = Validator::make($input, [
             ...$this->profileRules(),
             'password' => $this->passwordRules(),
+            'terms' => ['accepted'],
         ])->validate();
 
         return DB::transaction(function () use ($validated): User {
@@ -36,6 +38,7 @@ class CreateNewUser implements CreatesNewUsers
                 'email' => $validated['email'],
                 'password' => $validated['password'],
                 'status' => User::STATUS_ACTIVE,
+                'terms_accepted_at' => now(),
             ])->save();
 
             $user->assignRole('CUSTOMER');

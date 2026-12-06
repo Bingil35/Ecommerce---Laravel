@@ -120,6 +120,9 @@ return [
         'email' => [
             'unique' => 'Email này đã được sử dụng.',
         ],
+        'terms' => [
+            'accepted' => 'Bạn cần đồng ý với điều khoản sử dụng để tạo tài khoản.',
+        ],
     ],
 
     /*
@@ -136,6 +139,7 @@ return [
         'current_password' => 'mật khẩu hiện tại',
         'token' => 'mã đặt lại mật khẩu',
         'remember' => 'ghi nhớ đăng nhập',
+        'terms' => 'điều khoản sử dụng',
     ],
 
 ];

@@ -28,6 +28,7 @@ class AuthorizationTest extends TestCase
             'email' => 'new-customer@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
+            'terms' => true,
         ])->assertRedirect(route('dashboard', absolute: false));
 
         $user = User::where('email', 'new-customer@example.test')->firstOrFail();

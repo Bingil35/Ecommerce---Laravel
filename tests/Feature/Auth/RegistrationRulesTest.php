@@ -10,6 +10,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia as Assert;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -30,6 +32,7 @@ class RegistrationRulesTest extends TestCase
             'roles' => ['ADMIN', 'SHOP_OWNER'],
             'status' => 'INACTIVE',
             'email_verified_at' => now()->toDateTimeString(),
+            'terms' => true,
         ])->assertRedirect(route('dashboard', absolute: false));
 
         $user = User::where('email', 'khach.hang@example.test')->firstOrFail();
@@ -51,6 +54,7 @@ class RegistrationRulesTest extends TestCase
             'email' => 'uuid@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
+            'terms' => true,
         ]);
 
         $user = User::where('email', 'uuid@example.test')->firstOrFail();
@@ -71,6 +75,7 @@ class RegistrationRulesTest extends TestCase
             'email' => 'first@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
+            'terms' => true,
         ]);
 
         $this->assertSame(['CUSTOMER'], Role::pluck('name')->all());
@@ -90,6 +95,7 @@ class RegistrationRulesTest extends TestCase
                 'email' => 'rollback@example.test',
                 'password' => 'Password123',
                 'password_confirmation' => 'Password123',
+                'terms' => true,
             ]);
             $this->fail('Đăng ký lẽ ra phải thất bại.');
         } catch (RuntimeException $e) {
@@ -133,6 +139,7 @@ class RegistrationRulesTest extends TestCase
             'email' => 'json@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
+            'terms' => true,
         ])->assertCreated()->assertExactJson([
             'redirect' => '/dashboard',
             'email_verified' => false,
@@ -146,6 +153,7 @@ class RegistrationRulesTest extends TestCase
             'email' => 'weak@example.test',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'terms' => true,
         ])->assertUnprocessable()->assertJsonValidationErrors([
             'password' => 'Trường mật khẩu phải chứa ít nhất một chữ hoa và một chữ thường.',
         ]);
@@ -155,6 +163,7 @@ class RegistrationRulesTest extends TestCase
             'email' => 'weak@example.test',
             'password' => 'Pass1',
             'password_confirmation' => 'Pass1',
+            'terms' => true,
         ])->assertUnprocessable()->assertJsonValidationErrors([
             'password' => 'Trường mật khẩu phải có ít nhất 8 ký tự.',
         ]);
@@ -167,6 +176,7 @@ class RegistrationRulesTest extends TestCase
         $this->postJson(route('register.store'), [
             'password' => 'Password123',
             'password_confirmation' => 'Different123',
+            'terms' => true,
         ])->assertUnprocessable()->assertJsonValidationErrors([
             'name' => 'Vui lòng nhập họ tên.',
             'email' => 'Vui lòng nhập email.',
@@ -183,6 +193,7 @@ class RegistrationRulesTest extends TestCase
             'email' => 'TAKEN@example.test',
             'password' => 'Password123',
             'password_confirmation' => 'Password123',
+            'terms' => true,
         ])->assertUnprocessable()->assertJsonValidationErrors([
             'email' => 'Email này đã được sử dụng.',
         ]);
@@ -193,8 +204,73 @@ class RegistrationRulesTest extends TestCase
     public function test_inertia_requests_receive_errors_in_the_errors_bag(): void
     {
         $this->from(route('register'))
-            ->post(route('register.store'), ['name' => '', 'email' => 'not-an-email'])
+            ->post(route('register.store'), ['name' => '', 'email' => 'not-an-email', 'terms' => true])
             ->assertRedirect(route('register'))
             ->assertSessionHasErrors(['name', 'email', 'password']);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function rejectedTermsProvider(): array
+    {
+        return [
+            'thiếu terms' => [[]],
+            'terms = false' => [['terms' => false]],
+            'terms = "0"' => [['terms' => '0']],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $terms
+     */
+    #[DataProvider('rejectedTermsProvider')]
+    public function test_registration_is_rejected_when_terms_are_not_accepted(array $terms): void
+    {
+        Notification::fake();
+
+        $this->from(route('register'))
+            ->post(route('register.store'), [
+                'name' => 'Khách hàng',
+                'email' => 'no-terms@example.test',
+                'password' => 'Password123',
+                'password_confirmation' => 'Password123',
+                ...$terms,
+            ])
+            ->assertRedirect(route('register'))
+            ->assertSessionHasErrors([
+                'terms' => 'Bạn cần đồng ý với điều khoản sử dụng để tạo tài khoản.',
+            ]);
+
+        $this->assertDatabaseMissing('users', ['email' => 'no-terms@example.test']);
+        $this->assertGuest();
+    }
+
+    public function test_accepting_terms_records_when_the_user_agreed(): void
+    {
+        Notification::fake();
+        $this->freezeSecond();
+
+        $this->post(route('register.store'), [
+            'name' => 'Khách hàng',
+            'email' => 'terms@example.test',
+            'password' => 'Password123',
+            'password_confirmation' => 'Password123',
+            'terms' => true,
+        ])->assertRedirect(route('dashboard', absolute: false));
+
+        $user = User::where('email', 'terms@example.test')->firstOrFail();
+
+        $this->assertNotNull($user->terms_accepted_at);
+        $this->assertTrue($user->terms_accepted_at->equalTo(now()));
+    }
+
+    public function test_terms_page_is_public(): void
+    {
+        $this->assertGuest();
+
+        $this->get(route('terms'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('legal/terms'));
     }
 }

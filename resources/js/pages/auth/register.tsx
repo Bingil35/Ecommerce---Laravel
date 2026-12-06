@@ -20,7 +20,7 @@ import {
     NETWORK_ERROR_MESSAGE,
     passwordHint,
 } from '@/lib/auth-form';
-import { login } from '@/routes';
+import { login, terms } from '@/routes';
 import { store } from '@/routes/register';
 
 type Props = {
@@ -35,19 +35,16 @@ const FIELD_ORDER = [
     'terms',
 ] as const;
 
-const TERMS_ERROR = 'Bạn cần đồng ý với điều khoản sử dụng để tạo tài khoản.';
-
 export default function Register({ passwordRules }: Props) {
-    // Chỉ gửi đúng các trường CreateNewUser chấp nhận. Ô "điều khoản" chỉ kiểm tra ở
-    // frontend (backend chưa có quy tắc/trang điều khoản) nên không nằm trong dữ liệu gửi đi.
+    // Chỉ gửi đúng các trường CreateNewUser chấp nhận. `terms` được kiểm tra (accepted)
+    // và ghi nhận ở backend; frontend không tự chặn để lỗi chỉ có một nguồn là server.
     const form = useForm({
         name: '',
         email: '',
         password: '',
         password_confirmation: '',
+        terms: false,
     });
-    const [agreed, setAgreed] = useState(false);
-    const [termsError, setTermsError] = useState<string | undefined>();
     const [generalError, setGeneralError] = useState<string | null>(null);
     const countdown = useRetryCountdown(() => form.clearErrors('email'));
     const emailError = countdown.active ? undefined : form.errors.email;
@@ -60,13 +57,6 @@ export default function Register({ passwordRules }: Props) {
         }
 
         setGeneralError(null);
-
-        if (!agreed) {
-            setTermsError(TERMS_ERROR);
-            focusFirstError({ terms: TERMS_ERROR }, FIELD_ORDER);
-
-            return;
-        }
 
         form.submit(store(), {
             onFinish: () => form.reset('password', 'password_confirmation'),
@@ -184,21 +174,29 @@ export default function Register({ passwordRules }: Props) {
                     label={
                         <>
                             Tôi đồng ý với{' '}
-                            <strong className="font-semibold text-kala-navy">
+                            {/* Liên kết là nội dung tương tác trong <label>: bấm vào chỉ mở
+                                tab mới, trình duyệt không bật/tắt checkbox. */}
+                            <a
+                                href={terms().url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold text-kala-navy underline"
+                            >
                                 điều khoản sử dụng
-                            </strong>{' '}
+                            </a>{' '}
                             của Kala.
                         </>
                     }
-                    checked={agreed}
+                    name="terms"
+                    checked={form.data.terms}
                     onChange={(event) => {
-                        setAgreed(event.target.checked);
+                        form.setData('terms', event.target.checked);
 
                         if (event.target.checked) {
-                            setTermsError(undefined);
+                            form.clearErrors('terms');
                         }
                     }}
-                    error={termsError}
+                    error={form.errors.terms}
                 />
 
                 <AuthSubmitButton

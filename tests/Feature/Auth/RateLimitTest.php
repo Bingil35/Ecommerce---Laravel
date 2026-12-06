@@ -59,10 +59,10 @@ class RateLimitTest extends TestCase
     public function test_registration_is_limited_per_ip(): void
     {
         for ($i = 0; $i < 5; $i++) {
-            $this->postJson(route('register.store'), ['email' => "bad{$i}"])->assertUnprocessable();
+            $this->postJson(route('register.store'), ['email' => "bad{$i}", 'terms' => true])->assertUnprocessable();
         }
 
-        $this->postJson(route('register.store'), ['email' => 'bad'])
+        $this->postJson(route('register.store'), ['email' => 'bad', 'terms' => true])
             ->assertTooManyRequests()
             ->assertHeader('Retry-After');
     }
