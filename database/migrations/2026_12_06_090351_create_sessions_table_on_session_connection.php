@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -19,14 +20,15 @@ return new class extends Migration
     public function up(): void
     {
         $connection = config('session.connection');
+        $sessionTable = config('session.table', 'sessions');
 
-        if ($connection === null || Schema::connection($connection)->hasTable(config('session.table', 'sessions'))) {
+        if ($connection === null || Schema::connection($connection)->hasTable($sessionTable)) {
             return;
         }
 
         $schema = Schema::connection($connection);
 
-        $schema->create(config('session.table', 'sessions'), function (Blueprint $table) {
+        $schema->create($sessionTable, function (Blueprint $table) {
             $table->string('id')->primary();
             $table->foreignId('user_id')->nullable()->index();
             $table->string('ip_address', 45)->nullable();
@@ -37,7 +39,10 @@ return new class extends Migration
 
         $schema->create(self::MARKER_TABLE, function (Blueprint $table) {
             $table->id();
+            $table->string('table_name');
         });
+
+        DB::connection($connection)->table(self::MARKER_TABLE)->insert(['table_name' => $sessionTable]);
     }
 
     /**
@@ -57,7 +62,14 @@ return new class extends Migration
             return;
         }
 
-        $schema->dropIfExists(config('session.table', 'sessions'));
+        $createdTable = $schema->hasColumn(self::MARKER_TABLE, 'table_name')
+            ? DB::connection($connection)->table(self::MARKER_TABLE)->value('table_name')
+            : null;
+
+        if ($createdTable !== null) {
+            $schema->dropIfExists($createdTable);
+        }
+
         $schema->drop(self::MARKER_TABLE);
     }
 };

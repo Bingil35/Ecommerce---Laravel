@@ -68,6 +68,42 @@ class SessionConnectionMigrationTest extends TestCase
         $this->assertSame(1, DB::connection(self::SESSION_CONNECTION)->table('sessions')->count());
     }
 
+    public function test_rollback_drops_the_created_table_even_if_session_table_config_changed(): void
+    {
+        $schema = Schema::connection(self::SESSION_CONNECTION);
+        config(['session.table' => 'sessions']);
+
+        $migration = $this->migration();
+        $migration->up();
+
+        $schema->create('app_sessions', function (Blueprint $table) {
+            $table->string('id')->primary();
+        });
+        config(['session.table' => 'app_sessions']);
+
+        $migration->down();
+
+        $this->assertFalse($schema->hasTable('sessions'));
+        $this->assertTrue($schema->hasTable('app_sessions'));
+        $this->assertFalse($schema->hasTable('sessions_created_by_session_connection_migration'));
+    }
+
+    public function test_rollback_with_legacy_marker_drops_no_session_table(): void
+    {
+        $schema = Schema::connection(self::SESSION_CONNECTION);
+        $schema->create('sessions', function (Blueprint $table) {
+            $table->string('id')->primary();
+        });
+        $schema->create('sessions_created_by_session_connection_migration', function (Blueprint $table) {
+            $table->id();
+        });
+
+        $this->migration()->down();
+
+        $this->assertTrue($schema->hasTable('sessions'));
+        $this->assertFalse($schema->hasTable('sessions_created_by_session_connection_migration'));
+    }
+
     private function migration(): object
     {
         return require database_path('migrations/2026_12_06_090351_create_sessions_table_on_session_connection.php');
