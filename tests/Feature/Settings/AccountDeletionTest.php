@@ -61,6 +61,95 @@ class AccountDeletionTest extends TestCase
         $this->assertDatabaseMissing('users', ['id' => $user->id]);
     }
 
+    public function test_deletion_uses_the_latest_avatar_instead_of_the_stale_authenticated_user(): void
+    {
+        $user = User::factory()->create();
+        $previousPath = $this->existingAvatar($user);
+        $previousUrl = $this->publicDisk->url($previousPath);
+        $user->forceFill(['avatar_url' => $previousUrl])->save();
+        $this->actingAs($user);
+
+        // Mô phỏng yêu cầu khác thay ảnh sau khi yêu cầu xóa đã xác thực người dùng.
+        $latestPath = 'avatars/'.$user->id.'/latest.png';
+        $this->publicDisk->put($latestPath, 'latest avatar');
+        User::whereKey($user->id)->update(['avatar_url' => $this->publicDisk->url($latestPath)]);
+        $this->publicDisk->delete($previousPath);
+        $this->assertSame($previousUrl, $user->getRawOriginal('avatar_url'));
+
+        $this->delete(route('profile.destroy'), ['password' => 'password'])->assertRedirect(route('home'));
+
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->publicDisk->assertMissing($latestPath);
+        $this->assertSame([], $this->publicDisk->allFiles());
+    }
+
+    public function test_deleting_an_account_cleans_up_a_legacy_avatar_after_the_app_url_changes(): void
+    {
+        $this->publicDisk = Storage::fake('public', ['url' => 'https://new-app.test/storage']);
+        $user = User::factory()->create();
+        $path = $this->existingAvatar($user);
+        $user->forceFill(['avatar_url' => 'https://old-app.test/old-shop/storage/'.$path])->save();
+
+        $this->actingAs($user)->delete(route('profile.destroy'), ['password' => 'password'])
+            ->assertRedirect(route('home'));
+
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->publicDisk->assertMissing($path);
+    }
+
+    #[DataProvider('outerTransactionOutcomes')]
+    public function test_avatar_cleanup_waits_for_the_account_deletion_to_commit(bool $commit): void
+    {
+        $user = User::factory()->create();
+        $path = $this->existingAvatar($user);
+        $connection = $user->getConnection();
+        $originalLevel = $connection->transactionLevel();
+        $user->forceFill(['avatar_url' => $this->publicDisk->url($path)])->save();
+        $connection->beginTransaction();
+
+        try {
+            $this->actingAs($user)->delete(route('profile.destroy'), ['password' => 'password'])
+                ->assertRedirect(route('home'));
+
+            $this->assertDatabaseMissing('users', ['id' => $user->id]);
+            $this->publicDisk->assertExists($path);
+
+            if ($commit) {
+                $connection->commit();
+                $this->publicDisk->assertMissing($path);
+                $this->assertDatabaseMissing('users', ['id' => $user->id]);
+            } else {
+                $connection->rollBack();
+                $this->publicDisk->assertExists($path);
+                $this->assertDatabaseHas('users', ['id' => $user->id]);
+            }
+        } finally {
+            if ($connection->transactionLevel() > $originalLevel) {
+                $connection->rollBack($originalLevel);
+            }
+        }
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function outerTransactionOutcomes(): array
+    {
+        return ['commit' => [true], 'rollback' => [false]];
+    }
+
+    public function test_an_avatar_path_cannot_escape_into_another_users_directory_during_deletion(): void
+    {
+        $other = User::factory()->create();
+        $otherPath = $this->existingAvatar($other);
+        $user = User::factory()->create();
+        $user->forceFill(['avatar_url' => 'avatars/'.$user->id.'/../'.$other->id.'/avatar.png'])->save();
+
+        $this->actingAs($user)->delete(route('profile.destroy'), ['password' => 'password'])
+            ->assertRedirect(route('home'));
+
+        $this->publicDisk->assertExists($otherPath);
+        $this->assertDatabaseHas('users', ['id' => $other->id]);
+    }
+
     public function test_submitted_user_ids_cannot_delete_another_account(): void
     {
         $user = User::factory()->create();
@@ -208,7 +297,6 @@ class AccountDeletionTest extends TestCase
         $user = User::factory()->create();
         $path = $this->existingAvatar($user);
         $failingDisk = Mockery::mock(FilesystemAdapter::class);
-        $failingDisk->shouldReceive('url')->with($path)->once()->andReturn($this->publicDisk->url($path));
         $deletion = $failingDisk->shouldReceive('delete')->with($path)->once();
         if ($throws) {
             $deletion->andThrow(new RuntimeException('Simulated storage outage.'));
@@ -241,7 +329,7 @@ class AccountDeletionTest extends TestCase
 
         $path = 'avatars/'.$user->id.'/avatar.png';
         $this->publicDisk->put($path, 'test avatar');
-        $user->forceFill(['avatar_url' => $this->publicDisk->url($path)])->save();
+        $user->forceFill(['avatar_url' => $path])->save();
 
         return $path;
     }

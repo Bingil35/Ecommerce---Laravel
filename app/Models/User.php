@@ -17,6 +17,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -84,10 +85,62 @@ class User extends Authenticatable implements MustVerifyEmail
         ];
     }
 
+    /** @return Attribute<string|null, string|null> */
+    protected function avatarUrl(): Attribute
+    {
+        return Attribute::make(
+            get: function (): ?string {
+                $path = $this->avatarStoragePath();
+
+                return $path === null ? null : Storage::disk('public')->url($path);
+            },
+            set: fn (?string $path): ?string => $path,
+        );
+    }
+
     /** @return Attribute<string|null, never> */
     protected function avatar(): Attribute
     {
         return Attribute::get(fn (): ?string => $this->avatar_url);
+    }
+
+    /**
+     * Resolve an owned storage path, including URLs saved before paths were stored.
+     */
+    public function avatarStoragePath(): ?string
+    {
+        $path = $this->getAttributes()['avatar_url'] ?? null;
+
+        if (! is_string($path) || $path === '') {
+            return null;
+        }
+
+        // Legacy URLs may include a previous host or an application subdirectory.
+        if (Str::startsWith($path, ['http://', 'https://', '/'])) {
+            $urlPath = parse_url($path, PHP_URL_PATH);
+
+            if (! is_string($urlPath)) {
+                return null;
+            }
+
+            $storageOffset = strrpos($urlPath, '/storage/');
+
+            if ($storageOffset === false) {
+                return null;
+            }
+
+            $path = substr($urlPath, $storageOffset + strlen('/storage/'));
+        }
+
+        $directory = 'avatars/'.$this->getKey().'/';
+
+        if (! str_starts_with($path, $directory)) {
+            return null;
+        }
+
+        $filename = substr($path, strlen($directory));
+
+        return preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]*\z/', $filename) === 1 ? $path : null;
     }
 
     /** @return BelongsToMany<Role, $this, UserRole> */

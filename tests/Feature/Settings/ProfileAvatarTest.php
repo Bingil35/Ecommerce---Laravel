@@ -49,6 +49,8 @@ class ProfileAvatarTest extends TestCase
 
         $this->publicDisk->assertExists($path);
         $this->assertSame($url, $user->refresh()->avatar_url);
+        $this->assertSame($path, $user->getRawOriginal('avatar_url'));
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'avatar_url' => $path]);
         $this->assertNotNull($user->email_verified_at);
 
         $this->get(route('profile.edit'))->assertInertia(fn (Assert $page) => $page
@@ -91,6 +93,69 @@ class ProfileAvatarTest extends TestCase
         $this->publicDisk->assertMissing($previousPath);
         $this->publicDisk->assertExists('avatars/'.$user->id.'/'.$file->hashName());
         $this->assertCount(1, $this->publicDisk->allFiles());
+    }
+
+    #[DataProvider('storedAvatarFormats')]
+    public function test_avatar_urls_use_the_current_public_url_for_relative_and_legacy_values(bool $legacy): void
+    {
+        $this->publicDisk = Storage::fake('public', ['url' => 'https://new-app.test/shop/storage']);
+        $user = User::factory()->create();
+        $path = $this->existingAvatar($user);
+        $storedValue = $legacy ? 'https://old-app.test/old-shop/storage/'.$path : $path;
+        $user->forceFill(['avatar_url' => $storedValue])->save();
+        $url = 'https://new-app.test/shop/storage/'.$path;
+
+        $this->actingAs($user)->get(route('profile.edit'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('auth.user.avatar_url', $url)
+                ->where('auth.user.avatar', $url));
+
+        $this->assertSame($storedValue, $user->refresh()->getRawOriginal('avatar_url'));
+        $this->publicDisk->assertExists($path);
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function storedAvatarFormats(): array
+    {
+        return ['relative path' => [false], 'legacy absolute URL' => [true]];
+    }
+
+    public function test_replacing_a_legacy_avatar_after_the_app_url_changes_removes_the_old_file(): void
+    {
+        $this->publicDisk = Storage::fake('public', ['url' => 'https://new-app.test/storage']);
+        $user = User::factory()->create();
+        $previousPath = $this->existingAvatar($user);
+        $user->forceFill(['avatar_url' => 'https://old-app.test/storage/'.$previousPath])->save();
+        $file = $this->image();
+
+        $this->actingAs($user)->patch(route('profile.update'), [
+            'name' => $user->name,
+            'email' => $user->email,
+            'avatar' => $file,
+        ])->assertSessionHasNoErrors();
+
+        $path = 'avatars/'.$user->id.'/'.$file->hashName();
+        $this->publicDisk->assertMissing($previousPath);
+        $this->publicDisk->assertExists($path);
+        $this->assertSame($path, $user->refresh()->getRawOriginal('avatar_url'));
+        $this->assertSame('https://new-app.test/storage/'.$path, $user->avatar_url);
+        $this->assertCount(1, $this->publicDisk->allFiles());
+    }
+
+    public function test_replacing_an_avatar_does_not_follow_a_path_into_another_users_directory(): void
+    {
+        $other = User::factory()->create();
+        $otherPath = $this->existingAvatar($other);
+        $user = User::factory()->create();
+        $user->forceFill(['avatar_url' => 'avatars/'.$user->id.'/../'.$other->id.'/previous.png'])->save();
+
+        $this->actingAs($user)->patch(route('profile.update'), [
+            'name' => $user->name,
+            'email' => $user->email,
+            'avatar' => $this->image(),
+        ])->assertSessionHasNoErrors();
+
+        $this->publicDisk->assertExists($otherPath);
     }
 
     public function test_updating_profile_information_without_a_new_avatar_keeps_the_existing_file(): void
@@ -202,6 +267,7 @@ class ProfileAvatarTest extends TestCase
         $previousName = $user->name;
         $failingDisk = Mockery::mock(FilesystemAdapter::class);
         $failingDisk->shouldReceive('putFileAs')->once()->andReturn(false);
+        $failingDisk->shouldReceive('url')->with($previousPath)->andReturn($previousUrl);
         Storage::shouldReceive('disk')->with('public')->andReturn($failingDisk);
 
         $this->actingAs($user)->patch(route('profile.update'), [
@@ -327,7 +393,7 @@ class ProfileAvatarTest extends TestCase
     {
         $path = 'avatars/'.$user->id.'/previous.png';
         $this->publicDisk->put($path, base64_decode(self::PNG));
-        $user->forceFill(['avatar_url' => $this->publicDisk->url($path)])->save();
+        $user->forceFill(['avatar_url' => $path])->save();
 
         return $path;
     }
