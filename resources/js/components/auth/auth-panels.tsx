@@ -7,10 +7,7 @@ import {
     Star,
     Truck,
 } from 'lucide-react';
-import {
-    IllustrationPlaceholder,
-    KalaLogo,
-} from '@/components/auth/kala-brand';
+import { KalaLogo } from '@/components/auth/kala-brand';
 import { cn } from '@/lib/utils';
 
 export type AuthPanelVariant = 'welcome' | 'journey' | 'recovery';
@@ -60,9 +57,8 @@ function WelcomePanel() {
                     sắm tiện lợi, an toàn.
                 </p>
             </div>
-            <div className="flex flex-1 items-center justify-center py-10">
-                <IllustrationPlaceholder />
-            </div>
+            {/* Chưa có ảnh minh họa chính thức: chỉ giữ khoảng trống để đẩy hàng cam kết xuống đáy. */}
+            <div className="min-h-10 flex-1" aria-hidden="true" />
             <FeatureRow
                 items={[
                     { icon: ShieldCheck, label: 'Sản phẩm chính hãng' },
@@ -138,9 +134,8 @@ function RecoveryPanel() {
                     xác minh tài khoản an toàn.
                 </p>
             </div>
-            <div className="flex flex-1 items-center justify-center py-10">
-                <IllustrationPlaceholder />
-            </div>
+            {/* Chưa có ảnh minh họa chính thức: chỉ giữ khoảng trống để đẩy hàng cam kết xuống đáy. */}
+            <div className="min-h-10 flex-1" aria-hidden="true" />
             <FeatureRow
                 items={[
                     { icon: MailCheck, label: 'Xác minh qua email' },
