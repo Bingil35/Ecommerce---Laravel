@@ -1,51 +1,112 @@
-import { Form, Head } from '@inertiajs/react';
-import InputError from '@/components/input-error';
-import PasswordInput from '@/components/password-input';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Spinner } from '@/components/ui/spinner';
+import { Head, Link, useForm } from '@inertiajs/react';
+import { ArrowLeft, ShieldCheck } from 'lucide-react';
+import type { FormEvent } from 'react';
+import { useState } from 'react';
+import {
+    AuthAlert,
+    AuthHeading,
+    AuthPasswordField,
+    AuthSubmitButton,
+    authLinkClass,
+} from '@/components/auth/auth-form';
+import {
+    focusFirstError,
+    httpErrorMessage,
+    isSessionExpired,
+    NETWORK_ERROR_MESSAGE,
+} from '@/lib/auth-form';
+import { cn } from '@/lib/utils';
 import { store } from '@/routes/password/confirm';
+import { edit } from '@/routes/profile';
 
 export default function ConfirmPassword() {
+    const form = useForm({ password: '' });
+    const [generalError, setGeneralError] = useState<string | null>(null);
+
+    const submit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (form.processing) {
+            return;
+        }
+
+        setGeneralError(null);
+        form.submit(store(), {
+            onError: (errors) => focusFirstError(errors, ['password']),
+            onHttpException: (response) => {
+                if (isSessionExpired(response.status)) {
+                    return;
+                }
+                setGeneralError(httpErrorMessage(response));
+                return false;
+            },
+            onNetworkError: () => {
+                setGeneralError(NETWORK_ERROR_MESSAGE);
+                return false;
+            },
+            onFinish: () => form.reset('password'),
+        });
+    };
+
     return (
         <>
-            <Head title="Confirm password" />
+            <Head title="Xác nhận mật khẩu" />
 
-            <Form {...store.form()} resetOnSuccess={['password']}>
-                {({ processing, errors }) => (
-                    <div className="space-y-6">
-                        <div className="grid gap-2">
-                            <Label htmlFor="password">Password</Label>
-                            <PasswordInput
-                                id="password"
-                                name="password"
-                                placeholder="Password"
-                                autoComplete="current-password"
-                                autoFocus
-                            />
+            <div className="space-y-6">
+                <span className="flex size-14 items-center justify-center rounded-2xl bg-kala-field text-kala-blue">
+                    <ShieldCheck className="size-7" aria-hidden="true" />
+                </span>
+                <AuthHeading
+                    title="Xác nhận mật khẩu"
+                    description="Vì sự an toàn của tài khoản, vui lòng nhập mật khẩu hiện tại trước khi tiếp tục."
+                />
 
-                            <InputError message={errors.password} />
-                        </div>
-
-                        <div className="flex items-center">
-                            <Button
-                                className="w-full"
-                                disabled={processing}
-                                data-test="confirm-password-button"
-                            >
-                                {processing && <Spinner />}
-                                Confirm password
-                            </Button>
-                        </div>
-                    </div>
+                {generalError && (
+                    <AuthAlert variant="error">{generalError}</AuthAlert>
                 )}
-            </Form>
+
+                <form
+                    onSubmit={submit}
+                    aria-busy={form.processing}
+                    className="space-y-5"
+                >
+                    <AuthPasswordField
+                        id="password"
+                        name="password"
+                        label="Mật khẩu hiện tại"
+                        placeholder="Nhập mật khẩu hiện tại"
+                        autoComplete="current-password"
+                        autoFocus
+                        required
+                        disabled={form.processing}
+                        value={form.data.password}
+                        onChange={(event) => {
+                            form.setData('password', event.target.value);
+                            form.clearErrors('password');
+                        }}
+                        error={form.errors.password}
+                    />
+                    <AuthSubmitButton
+                        processing={form.processing}
+                        processingLabel="Đang xác nhận..."
+                        data-test="confirm-password-button"
+                    >
+                        Xác nhận và tiếp tục
+                    </AuthSubmitButton>
+                </form>
+
+                <Link
+                    href={edit()}
+                    className={cn(
+                        authLinkClass,
+                        'inline-flex items-center gap-2 text-sm',
+                    )}
+                >
+                    <ArrowLeft className="size-4" aria-hidden="true" /> Quay lại
+                    hồ sơ
+                </Link>
+            </div>
         </>
     );
 }
 
-ConfirmPassword.layout = {
-    title: 'Confirm password',
-    description:
-        'This is a secure area of the application. Please confirm your password before continuing.',
-};
+ConfirmPassword.layout = { panel: 'recovery' };

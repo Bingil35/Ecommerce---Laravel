@@ -6,8 +6,10 @@ use App\Notifications\QueuedResetPassword;
 use App\Notifications\QueuedVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Attributes\Appends;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -15,6 +17,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -22,6 +25,8 @@ use InvalidArgumentException;
  * @property int $id
  * @property string $name
  * @property string $email
+ * @property string|null $avatar_url
+ * @property-read string|null $avatar
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string $status
@@ -34,12 +39,15 @@ use InvalidArgumentException;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
+#[Appends(['avatar'])]
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
+
+    protected $attributes = ['avatar_url' => null];
 
     public const STATUS_ACTIVE = 'ACTIVE';
 
@@ -75,6 +83,64 @@ class User extends Authenticatable implements MustVerifyEmail
             'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    /** @return Attribute<string|null, string|null> */
+    protected function avatarUrl(): Attribute
+    {
+        return Attribute::make(
+            get: function (): ?string {
+                $path = $this->avatarStoragePath();
+
+                return $path === null ? null : Storage::disk('public')->url($path);
+            },
+            set: fn (?string $path): ?string => $path,
+        );
+    }
+
+    /** @return Attribute<string|null, never> */
+    protected function avatar(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->avatar_url);
+    }
+
+    /**
+     * Resolve an owned storage path, including URLs saved before paths were stored.
+     */
+    public function avatarStoragePath(): ?string
+    {
+        $path = $this->getAttributes()['avatar_url'] ?? null;
+
+        if (! is_string($path) || $path === '') {
+            return null;
+        }
+
+        // Legacy URLs may include a previous host or an application subdirectory.
+        if (Str::startsWith($path, ['http://', 'https://', '/'])) {
+            $urlPath = parse_url($path, PHP_URL_PATH);
+
+            if (! is_string($urlPath)) {
+                return null;
+            }
+
+            $storageOffset = strrpos($urlPath, '/storage/');
+
+            if ($storageOffset === false) {
+                return null;
+            }
+
+            $path = substr($urlPath, $storageOffset + strlen('/storage/'));
+        }
+
+        $directory = 'avatars/'.$this->getKey().'/';
+
+        if (! str_starts_with($path, $directory)) {
+            return null;
+        }
+
+        $filename = substr($path, strlen($directory));
+
+        return preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]*\z/', $filename) === 1 ? $path : null;
     }
 
     /** @return BelongsToMany<Role, $this, UserRole> */

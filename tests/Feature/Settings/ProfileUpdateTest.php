@@ -4,6 +4,7 @@ namespace Tests\Feature\Settings;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ProfileUpdateTest extends TestCase
@@ -102,6 +103,76 @@ class ProfileUpdateTest extends TestCase
             ->assertRedirect(route('profile.edit'));
 
         $this->assertNotNull($user->refresh()->email_verified_at);
+    }
+
+    #[DataProvider('invalidProfileInformation')]
+    public function test_invalid_profile_information_does_not_change_the_account(string $name, string $email, string $field): void
+    {
+        $user = User::factory()->create();
+        $originalName = $user->name;
+        $originalEmail = $user->email;
+
+        $this->actingAs($user)
+            ->from(route('profile.edit'))
+            ->patch(route('profile.update'), ['name' => $name, 'email' => $email])
+            ->assertSessionHasErrors($field)
+            ->assertRedirect(route('profile.edit'));
+
+        $this->assertSame($originalName, $user->refresh()->name);
+        $this->assertSame($originalEmail, $user->email);
+        $this->assertNotNull($user->email_verified_at);
+    }
+
+    /** @return array<string, array{string, string, string}> */
+    public static function invalidProfileInformation(): array
+    {
+        return [
+            'empty name' => ['', 'valid@example.com', 'name'],
+            'name too long' => [str_repeat('a', 256), 'valid@example.com', 'name'],
+            'empty email' => ['Valid Name', '', 'email'],
+            'invalid email' => ['Valid Name', 'not-an-email', 'email'],
+        ];
+    }
+
+    public function test_profile_updates_only_change_allowed_fields_of_the_current_account(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+        $otherProfile = $otherUser->only(['name', 'email']);
+        $originalPassword = $user->password;
+
+        $this->actingAs($user)->patch(route('profile.update'), [
+            'name' => 'Updated Name',
+            'email' => $user->email,
+            'id' => $otherUser->id,
+            'user_id' => $otherUser->id,
+            'status' => User::STATUS_BANNED,
+            'roles' => ['ADMIN'],
+            'password' => 'unapproved-password',
+            'avatar_url' => 'https://example.com/unapproved.png',
+            'email_verified_at' => null,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('Updated Name', $user->refresh()->name);
+        $this->assertTrue($user->isActive());
+        $this->assertFalse($user->hasRole('ADMIN'));
+        $this->assertSame($originalPassword, $user->password);
+        $this->assertNull($user->avatar_url);
+        $this->assertNotNull($user->email_verified_at);
+        $this->assertSame($otherProfile, $otherUser->refresh()->only(['name', 'email']));
+    }
+
+    public function test_unverified_users_can_update_their_own_profile(): void
+    {
+        $user = User::factory()->unverified()->create();
+
+        $this->actingAs($user)->patch(route('profile.update'), [
+            'name' => 'Updated Name',
+            'email' => $user->email,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('Updated Name', $user->refresh()->name);
+        $this->assertNull($user->email_verified_at);
     }
 
     public function test_user_can_delete_their_account()

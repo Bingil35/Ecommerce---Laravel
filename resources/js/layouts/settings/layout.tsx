@@ -1,8 +1,7 @@
 import { Link } from '@inertiajs/react';
+import { Palette, ShieldCheck, UserRound } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
-import Heading from '@/components/heading';
 import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { cn, toUrl } from '@/lib/utils';
 import { edit as editAppearance } from '@/routes/appearance';
@@ -12,19 +11,19 @@ import type { NavItem } from '@/types';
 
 const sidebarNavItems: NavItem[] = [
     {
-        title: 'Profile',
+        title: 'Hồ sơ',
         href: edit(),
-        icon: null,
+        icon: UserRound,
     },
     {
-        title: 'Security',
+        title: 'Bảo mật',
         href: editSecurity(),
-        icon: null,
+        icon: ShieldCheck,
     },
     {
-        title: 'Appearance',
+        title: 'Giao diện',
         href: editAppearance(),
-        icon: null,
+        icon: Palette,
     },
 ];
 
@@ -32,17 +31,21 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
 
     return (
-        <div className="px-4 py-6">
-            <Heading
-                title="Settings"
-                description="Manage your profile and account settings"
-            />
+        <div className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+            <header className="mb-6">
+                <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                    Cài đặt tài khoản
+                </h1>
+                <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
+                    Quản lý thông tin cá nhân và các tùy chọn tài khoản của bạn.
+                </p>
+            </header>
 
-            <div className="flex flex-col lg:flex-row lg:space-x-12">
-                <aside className="w-full max-w-xl lg:w-48">
+            <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-7">
+                <aside className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                     <nav
-                        className="flex flex-col space-y-1 space-x-0"
-                        aria-label="Settings"
+                        className="flex gap-1 overflow-x-auto lg:flex-col"
+                        aria-label="Cài đặt tài khoản"
                     >
                         {sidebarNavItems.map((item, index) => (
                             <Button
@@ -50,13 +53,25 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                                 size="sm"
                                 variant="ghost"
                                 asChild
-                                className={cn('w-full justify-start', {
-                                    'bg-muted': isCurrentOrParentUrl(item.href),
-                                })}
+                                className={cn(
+                                    'h-11 shrink-0 justify-start gap-2 rounded-xl px-3 text-slate-600 hover:bg-slate-50 lg:w-full dark:text-slate-300 dark:hover:bg-slate-800',
+                                    isCurrentOrParentUrl(item.href) &&
+                                        'bg-indigo-50 text-indigo-700 hover:bg-indigo-50 dark:bg-indigo-950 dark:text-indigo-200 dark:hover:bg-indigo-950',
+                                )}
                             >
-                                <Link href={item.href}>
+                                <Link
+                                    href={item.href}
+                                    aria-current={
+                                        isCurrentOrParentUrl(item.href)
+                                            ? 'page'
+                                            : undefined
+                                    }
+                                >
                                     {item.icon && (
-                                        <item.icon className="h-4 w-4" />
+                                        <item.icon
+                                            className="size-4"
+                                            aria-hidden="true"
+                                        />
                                     )}
                                     {item.title}
                                 </Link>
@@ -65,13 +80,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                     </nav>
                 </aside>
 
-                <Separator className="my-6 lg:hidden" />
-
-                <div className="flex-1 md:max-w-2xl">
-                    <section className="max-w-xl space-y-12">
-                        {children}
-                    </section>
-                </div>
+                <div className="min-w-0 space-y-6">{children}</div>
             </div>
         </div>
     );
