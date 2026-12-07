@@ -243,4 +243,123 @@ class RebuildShopsTableMigrationTest extends TestCase
         $this->assertSame(['Shop A'], DB::table('shops')->pluck('name')->all());
         $this->assertFalse(Schema::hasTable('shops_rebuilt'));
     }
+
+    public function test_a_shop_registered_after_an_interrupted_swap_is_kept()
+    {
+        $migration = $this->rollBackToLegacyTable();
+        $owner = User::factory()->create();
+        DB::table('shops')->insert(['owner_user_id' => $owner->id, 'name' => 'Shop A']);
+        $migration->up();
+
+        // Lần chạy trước dừng ngay sau khi hoán đổi, rồi có người đăng ký cửa hàng vào bảng mới.
+        $this->createLegacyShapedTable('shops_legacy', [$owner->id]);
+        Shop::factory()->create(['shop_name' => 'Shop B']);
+
+        $migration->up();
+
+        $this->assertFalse(Schema::hasTable('shops_legacy'));
+        $this->assertSame(['Shop A', 'Shop B'], Shop::query()->orderBy('shop_name')->pluck('shop_name')->all());
+    }
+
+    /**
+     * Dừng migration ngay trước câu lệnh SQL đầu tiên khớp mẫu, như khi mất kết nối giữa chừng.
+     */
+    private function interruptBefore(string $pattern): void
+    {
+        $interrupted = false;
+
+        DB::connection()->beforeExecuting(function (string $query) use ($pattern, &$interrupted): void {
+            if (! $interrupted && preg_match($pattern, $query) === 1) {
+                $interrupted = true;
+
+                throw new RuntimeException('Giả lập gián đoạn.');
+            }
+        });
+    }
+
+    private function assertRollbackIsInterrupted(Migration $migration): void
+    {
+        try {
+            $migration->down();
+            $this->fail('Expected the rollback to be interrupted.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Giả lập gián đoạn.', $e->getMessage());
+        }
+    }
+
+    private function assertRolledBackCleanly(): void
+    {
+        $this->assertSame(['id', 'owner_user_id', 'name', 'created_at', 'updated_at'], Schema::getColumnListing('shops'));
+        $this->assertCount(1, Schema::getForeignKeys('shops'));
+        $this->assertFalse(Schema::hasTable('shops_rollback'));
+        $this->assertFalse(Schema::hasTable('shops_discarded'));
+    }
+
+    public function test_rollback_interrupted_while_building_the_old_table_keeps_shops_and_can_run_again()
+    {
+        $migration = $this->migration();
+        $this->interruptBefore('/^create table "shops_rollback"/i');
+
+        $this->assertRollbackIsInterrupted($migration);
+        $this->assertTrue(Schema::hasColumn('shops', 'shop_name'));
+
+        $migration->down();
+
+        $this->assertRolledBackCleanly();
+    }
+
+    public function test_rollback_interrupted_during_the_swap_keeps_shops_and_can_run_again()
+    {
+        $migration = $this->migration();
+        // Dừng giữa hai lần đổi tên: cả hai phải được hoàn tác cùng nhau.
+        $this->interruptBefore('/^alter table "shops_rollback" rename to "shops"/i');
+
+        $this->assertRollbackIsInterrupted($migration);
+        $this->assertTrue(Schema::hasColumn('shops', 'shop_name'));
+        $this->assertFalse(Schema::hasTable('shops_discarded'));
+
+        $migration->down();
+
+        $this->assertRolledBackCleanly();
+    }
+
+    public function test_rollback_interrupted_after_the_swap_is_finished_on_the_next_run()
+    {
+        $migration = $this->migration();
+        $this->interruptBefore('/^drop table "shops_discarded"/i');
+
+        $this->assertRollbackIsInterrupted($migration);
+        $this->assertTrue(Schema::hasColumn('shops', 'name'));
+        $this->assertTrue(Schema::hasTable('shops_discarded'));
+
+        $migration->down();
+
+        $this->assertRolledBackCleanly();
+    }
+
+    public function test_a_shop_registered_just_before_the_rollback_swap_is_given_back()
+    {
+        $migration = $this->migration();
+        $owner = User::factory()->create();
+        $registered = false;
+
+        // Cửa hàng được đăng ký sau khi rollback đã đếm bảng trống nhưng trước khi hoán đổi tên.
+        DB::connection()->beforeExecuting(function (string $query) use ($owner, &$registered): void {
+            if (! $registered && str_starts_with($query, 'create table "shops_rollback"')) {
+                $registered = true;
+                Shop::factory()->for($owner, 'owner')->create(['shop_name' => 'Shop mới']);
+            }
+        });
+
+        try {
+            $migration->down();
+            $this->fail('Expected the rollback to refuse once a shop was registered.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('1 cửa hàng', $e->getMessage());
+        }
+
+        $this->assertTrue($registered);
+        $this->assertSame('Shop mới', Shop::query()->sole()->shop_name);
+        $this->assertFalse(Schema::hasTable('shops_discarded'));
+    }
 }

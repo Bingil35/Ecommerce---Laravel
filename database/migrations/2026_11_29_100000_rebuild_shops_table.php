@@ -19,10 +19,12 @@ use Illuminate\Support\Str;
  *     giữ timestamps) rồi đối chiếu số bản ghi và danh sách chủ shop.
  *  3. Hoán đổi tên trong MỘT lệnh: shops → shops_legacy, shops_rebuilt → shops. Không có lúc nào
  *     ứng dụng thiếu bảng shops.
- *  4. Đối chiếu lại bảng shops mới với shops_legacy; chỉ khi khớp mới xóa shops_legacy.
- *     Không khớp thì hoán đổi ngược lại để ứng dụng dùng lại bảng cũ.
+ *  4. Đối chiếu lại bảng shops mới với shops_legacy; chỉ khi đủ mọi cửa hàng cũ mới xóa shops_legacy.
+ *     Thiếu thì hoán đổi ngược lại để ứng dụng dùng lại bảng cũ.
  *
- * Nếu lần chạy trước dừng giữa chừng, chạy lại migration sẽ tiếp tục từ đúng bước còn dở.
+ * Rollback đi theo đúng cách đó ở chiều ngược lại và chỉ chạy khi bảng không có cửa hàng nào.
+ *
+ * Nếu lần chạy trước dừng giữa chừng, chạy lại migration (hoặc rollback) sẽ tiếp tục từ đúng bước còn dở.
  *
  * Khác tài liệu có chủ ý: owner_user_id, shop_name và slug là NOT NULL vì cửa hàng nào cũng phải có
  * chủ, tên và đường dẫn công khai.
@@ -32,6 +34,12 @@ return new class extends Migration
     private const NEW_TABLE = 'shops_rebuilt';
 
     private const LEGACY_TABLE = 'shops_legacy';
+
+    /** Bảng tối giản được dựng sẵn khi rollback, trước khi hoán đổi. */
+    private const ROLLBACK_TABLE = 'shops_rollback';
+
+    /** Bảng shops (đang trống) bị thay ra khi rollback, chờ kiểm tra lại rồi mới xóa. */
+    private const DISCARDED_TABLE = 'shops_discarded';
 
     private const FOREIGN_KEY = 'shops_owner_user_id_foreign';
 
@@ -110,25 +118,72 @@ return new class extends Migration
      *
      * Bảng cũ không có chỗ chứa slug, liên hệ, địa chỉ, ảnh và trạng thái, nên khi bảng đang có dữ liệu
      * thì rollback dừng lại thay vì âm thầm làm mất dữ liệu.
+     *
+     * Bảng tối giản được dựng xong trước rồi mới hoán đổi tên trong một lệnh, nên dừng ở bất kỳ bước nào
+     * thì bảng shops vẫn tồn tại và chạy lại rollback sẽ làm nốt phần còn dở.
      */
     public function down(): void
     {
-        $count = DB::table('shops')->count();
+        if (Schema::hasColumn('shops', 'shop_name')) {
+            $this->ensureNoShopsToLose(DB::table('shops')->count());
 
+            // Bảng tối giản còn sót từ lần rollback lỗi trước (chưa được hoán đổi) thì tạo lại.
+            Schema::dropIfExists(self::ROLLBACK_TABLE);
+            $this->createMinimalTable();
+
+            $this->renameTablesAtomically(['shops' => self::DISCARDED_TABLE, self::ROLLBACK_TABLE => 'shops']);
+        }
+
+        $this->finishRollbackAfterSwap();
+    }
+
+    /**
+     * Kiểm tra lại bảng vừa bị thay ra, chỉ xóa khi nó thật sự trống, rồi đặt tên khóa ngoại chuẩn.
+     */
+    private function finishRollbackAfterSwap(): void
+    {
+        if (Schema::hasTable(self::DISCARDED_TABLE)) {
+            $count = DB::table(self::DISCARDED_TABLE)->count();
+
+            if ($count > 0) {
+                // Có cửa hàng được đăng ký ngay trước lúc hoán đổi: trả bảng đó về cho ứng dụng.
+                $this->renameTablesAtomically(['shops' => self::ROLLBACK_TABLE, self::DISCARDED_TABLE => 'shops']);
+                $this->ensureNoShopsToLose($count);
+            }
+
+            Schema::drop(self::DISCARDED_TABLE);
+        }
+
+        $this->useStandardForeignKeyName();
+    }
+
+    private function ensureNoShopsToLose(int $count): void
+    {
         if ($count > 0) {
             throw new RuntimeException(
                 "Không thể rollback: bảng shops đang có {$count} cửa hàng và bảng cũ không chứa được slug, liên hệ, địa chỉ, ảnh, trạng thái. "
                 .'Hãy sao lưu và xử lý dữ liệu trước (trên máy phát triển có thể dùng php artisan migrate:fresh).'
             );
         }
+    }
 
-        Schema::drop('shops');
-
-        Schema::create('shops', function (Blueprint $table) {
+    /**
+     * Bảng shops đúng như migration phân quyền đã tạo, dưới tên tạm.
+     */
+    private function createMinimalTable(): void
+    {
+        Schema::create(self::ROLLBACK_TABLE, function (Blueprint $table) {
             $table->id();
-            $table->foreignId('owner_user_id')->constrained('users')->cascadeOnDelete();
+            $table->foreignId('owner_user_id');
             $table->string('name');
             $table->timestamps();
+
+            if ($this->isMysql()) {
+                // MySQL tự tạo index cùng tên với khóa ngoại; đặt sẵn tên chuẩn vì khóa ngoại đang mang tên tạm.
+                $table->index('owner_user_id', self::FOREIGN_KEY);
+            }
+
+            $table->foreign('owner_user_id', $this->replacementForeignKeyName())->references('id')->on('users')->cascadeOnDelete();
         });
     }
 
@@ -138,8 +193,9 @@ return new class extends Migration
     private function finishAfterSwap(): void
     {
         if (Schema::hasTable(self::LEGACY_TABLE)) {
-            if ($this->ownersOf('shops') !== $this->ownersOf(self::LEGACY_TABLE)) {
-                // Bảng mới thiếu hoặc thừa cửa hàng so với bảng cũ: trả bảng cũ về cho ứng dụng.
+            // Chỉ xét cửa hàng cũ bị thiếu: bảng mới có thể có thêm cửa hàng đăng ký sau khi hoán đổi.
+            if (array_diff($this->ownersOf(self::LEGACY_TABLE), $this->ownersOf('shops')) !== []) {
+                // Bảng mới thiếu cửa hàng so với bảng cũ: trả bảng cũ về cho ứng dụng.
                 $this->renameTablesAtomically(['shops' => self::NEW_TABLE, self::LEGACY_TABLE => 'shops']);
 
                 throw new RuntimeException(
@@ -156,9 +212,7 @@ return new class extends Migration
 
     private function createReplacementTable(): void
     {
-        $foreignKey = $this->isMysql() ? self::TEMPORARY_FOREIGN_KEY : self::FOREIGN_KEY;
-
-        Schema::create(self::NEW_TABLE, function (Blueprint $table) use ($foreignKey) {
+        Schema::create(self::NEW_TABLE, function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignId('owner_user_id');
             $table->string('shop_name');
@@ -181,8 +235,13 @@ return new class extends Migration
             $table->unique('owner_user_id', 'shops_owner_user_id_unique');
             $table->unique('slug', 'shops_slug_unique');
             $table->index('status', 'shops_status_index');
-            $table->foreign('owner_user_id', $foreignKey)->references('id')->on('users')->cascadeOnDelete();
+            $table->foreign('owner_user_id', $this->replacementForeignKeyName())->references('id')->on('users')->cascadeOnDelete();
         });
+    }
+
+    private function replacementForeignKeyName(): string
+    {
+        return $this->isMysql() ? self::TEMPORARY_FOREIGN_KEY : self::FOREIGN_KEY;
     }
 
     /**
