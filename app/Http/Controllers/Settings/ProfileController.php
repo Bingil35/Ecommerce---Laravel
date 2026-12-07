@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
 use Throwable;
 
 class ProfileController extends Controller
@@ -96,16 +97,45 @@ class ProfileController extends Controller
     /**
      * Delete the user's profile.
      */
-    public function destroy(ProfileDeleteRequest $request): RedirectResponse
-    {
+    public function destroy(
+        ProfileDeleteRequest $request,
+        #[Storage('public')] FilesystemAdapter $disk,
+    ): RedirectResponse {
         $user = $request->user();
+        // Hỗ trợ cả tài khoản chưa có ảnh và schema chưa bổ sung trường avatar_url.
+        $avatarUrl = $user->getRawOriginal('avatar_url');
+        $avatarPath = is_string($avatarUrl)
+            ? 'avatars/'.$user->getKey().'/'.basename($avatarUrl)
+            : null;
 
-        Auth::logout();
+        $user->getConnection()->transaction(function () use ($user): void {
+            if (! $user->delete()) {
+                throw new RuntimeException('Unable to delete the account.');
+            }
 
-        $user->delete();
+            $user->terminateSessions();
+        });
+
+        // Không quay vòng remember_token trên model đã xóa: save() có thể tạo lại tài khoản.
+        Auth::logoutCurrentDevice();
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+
+        if ($avatarPath !== null) {
+            try {
+                if ($avatarUrl === $disk->url($avatarPath) && ! $disk->delete($avatarPath)) {
+                    throw new RuntimeException('Unable to delete the account avatar.');
+                }
+            } catch (Throwable $exception) {
+                report($exception);
+
+                Inertia::flash('toast', [
+                    'type' => 'warning',
+                    'message' => __('Tài khoản đã được xóa. Có lỗi khi dọn ảnh đại diện.'),
+                ]);
+            }
+        }
 
         return redirect('/');
     }
