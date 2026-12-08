@@ -9,13 +9,9 @@ use Illuminate\Support\Facades\Route;
 | API cửa hàng (SCRUM-106)
 |--------------------------------------------------------------------------
 |
-| Đường dẫn khớp với "Danh sách API" và frontend/src/services/shop/shopApi.ts.
+| Đường dẫn khớp với "Danh sách API". Được nạp trong routes/web.php với tiền tố "api" và
+| middleware auth, active, verified: React cùng domain gọi bằng phiên đăng nhập và CSRF.
 | Vai trò được kiểm tra bằng middleware "role" (SCRUM-66); admin cũng đi qua được.
-|
-| File này CHƯA được nạp. Khi khung API sẵn sàng (php artisan install:api + Sanctum),
-| nạp nó trong routes/api.php, bên trong nhóm đã đăng nhập, ví dụ:
-|
-|     Route::middleware('auth:sanctum')->group(base_path('routes/shop.php'));
 |
 */
 

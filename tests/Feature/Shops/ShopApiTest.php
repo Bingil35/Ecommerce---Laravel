@@ -7,7 +7,7 @@ use App\Models\Shop;
 use App\Models\User;
 use App\Services\ShopService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Route;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Shops\Concerns\CreatesImageUploads;
 use Tests\TestCase;
@@ -18,15 +18,6 @@ use Tests\TestCase;
 class ShopApiTest extends TestCase
 {
     use CreatesImageUploads, RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        // routes/shop.php chưa được nạp vào app (chờ khung API + Sanctum),
-        // nên test nạp tạm với middleware đăng nhập mặc định.
-        Route::prefix('api')->middleware('auth')->group(base_path('routes/shop.php'));
-    }
 
     /**
      * @param  array<string, mixed>  $overrides
@@ -220,5 +211,19 @@ class ShopApiTest extends TestCase
             ->assertJsonPath('message', 'Chỉ chấp nhận file ảnh JPG, PNG, GIF hoặc WEBP.');
 
         $this->assertSame([], Storage::disk(ShopService::IMAGE_DISK)->allFiles());
+    }
+
+    public function test_an_image_over_the_server_upload_limit_gets_a_clear_message()
+    {
+        $owner = $this->userWithRole('SHOP_OWNER');
+        Shop::factory()->for($owner, 'owner')->create();
+
+        // PHP tự từ chối file vượt upload_max_filesize: request chỉ còn mã lỗi, không có nội dung file.
+        $rejected = new UploadedFile('', 'logo.png', null, UPLOAD_ERR_INI_SIZE, true);
+
+        $this->actingAs($owner)
+            ->post('/api/shop-owner/shop/me/images', ['file' => $rejected, 'kind' => 'logo'], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.file.0', 'Không tải được ảnh lên. Ảnh có thể vượt giới hạn của máy chủ, vui lòng chọn ảnh nhỏ hơn.');
     }
 }

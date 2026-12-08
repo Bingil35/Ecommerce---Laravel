@@ -50,6 +50,8 @@ class UploadShopImageRequest extends FormRequest
     {
         return [
             'file.required' => 'File không được để trống.',
+            // PHP từ chối file trước khi tới bước kiểm tra dung lượng (upload_max_filesize mặc định chỉ 2 MB).
+            'file.uploaded' => 'Không tải được ảnh lên. Ảnh có thể vượt giới hạn của máy chủ, vui lòng chọn ảnh nhỏ hơn.',
             'file.mimes' => 'Chỉ chấp nhận file ảnh JPG, PNG, GIF hoặc WEBP.',
             'file.max' => 'Ảnh cửa hàng tối đa 5 MB.',
             'kind.required' => 'Loại ảnh cửa hàng không hợp lệ.',
