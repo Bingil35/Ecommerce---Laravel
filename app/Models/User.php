@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
@@ -94,7 +95,14 @@ class User extends Authenticatable implements MustVerifyEmail
             get: function (): ?string {
                 $path = $this->avatarStoragePath();
 
-                return $path === null ? null : Storage::disk('public')->url($path);
+                if ($path === null) {
+                    return null;
+                }
+
+                /** @var FilesystemAdapter $disk */
+                $disk = Storage::disk('public');
+
+                return $disk->url($path);
             },
             set: fn (?string $path): ?string => $path,
         );
@@ -149,6 +157,12 @@ class User extends Authenticatable implements MustVerifyEmail
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(Role::class, 'user_roles')->using(UserRole::class)->withTimestamps();
+    }
+
+    /** @return HasMany<UserAddress, $this> */
+    public function addresses(): HasMany
+    {
+        return $this->hasMany(UserAddress::class);
     }
 
     /** @return HasMany<Shop, $this> */
