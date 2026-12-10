@@ -1,0 +1,34 @@
+<?php
+
+use App\Http\Middleware\ResolveOwnedCatalogShop;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+
+Route::prefix('products')->name('products.')->group(function () {
+    Route::get('/', function (Request $request) {
+        $user = $request->user();
+        abort_unless($user?->hasRole('SHOP_OWNER'), 403);
+
+        return Inertia::render('shop-owner/products', [
+            'hasShop' => $user->shop()->exists(),
+            'importUrl' => Route::has('shop-owner.products.import') ? route('shop-owner.products.import') : null,
+            'downloads' => Route::has('shop-owner.products.export') ? [
+                'templateCsv' => route('shop-owner.products.template', 'csv'),
+                'templateXlsx' => route('shop-owner.products.template', 'xlsx'),
+                'exportCsv' => route('shop-owner.products.export', 'csv'),
+                'exportXlsx' => route('shop-owner.products.export', 'xlsx'),
+            ] : null,
+        ]);
+    })->name('index');
+
+    Route::middleware(ResolveOwnedCatalogShop::class)->group(function () {
+        foreach (['downloads', 'import'] as $feature) {
+            $file = __DIR__.'/catalog/'.$feature.'.php';
+
+            if (is_file($file)) {
+                require $file;
+            }
+        }
+    });
+});
