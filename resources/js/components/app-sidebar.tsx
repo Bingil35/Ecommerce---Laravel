@@ -1,5 +1,5 @@
-import { Link } from '@inertiajs/react';
-import { BookOpen, FolderGit2, LayoutGrid } from 'lucide-react';
+import { Link, usePage } from '@inertiajs/react';
+import { BookOpen, FolderGit2, LayoutGrid, Store } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
@@ -13,16 +13,36 @@ import {
     SidebarMenuButton,
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { dashboard } from '@/routes';
-import type { NavItem } from '@/types';
+import { dashboard, shopRegistration } from '@/routes';
+import { edit as editShop } from '@/routes/shop-owner/shop';
+import type { NavItem, RoleName } from '@/types';
 
-const mainNavItems: NavItem[] = [
-    {
-        title: 'Dashboard',
-        href: dashboard(),
-        icon: LayoutGrid,
-    },
-];
+/** Chỉ để hiển thị; quyền truy cập thật do middleware `role:` ở backend kiểm tra. */
+function mainNavItems(roles: RoleName[]): NavItem[] {
+    const items: NavItem[] = [
+        {
+            title: 'Dashboard',
+            href: dashboard(),
+            icon: LayoutGrid,
+        },
+    ];
+
+    if (roles.includes('SHOP_OWNER')) {
+        items.push({
+            title: 'Cửa hàng của tôi',
+            href: editShop(),
+            icon: Store,
+        });
+    } else if (roles.includes('CUSTOMER') && !roles.includes('ADMIN')) {
+        items.push({
+            title: 'Đăng ký bán hàng',
+            href: shopRegistration(),
+            icon: Store,
+        });
+    }
+
+    return items;
+}
 
 const footerNavItems: NavItem[] = [
     {
@@ -38,6 +58,8 @@ const footerNavItems: NavItem[] = [
 ];
 
 export function AppSidebar() {
+    const { auth } = usePage().props;
+
     return (
         <Sidebar collapsible="icon" variant="inset">
             <SidebarHeader>
@@ -53,7 +75,7 @@ export function AppSidebar() {
             </SidebarHeader>
 
             <SidebarContent>
-                <NavMain items={mainNavItems} />
+                <NavMain items={mainNavItems(auth.roles)} />
             </SidebarContent>
 
             <SidebarFooter>

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Shop\ShopPageController;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
@@ -24,6 +25,10 @@ Route::inertia('dieu-khoan-su-dung', 'legal/terms')->name('terms');
 
 Route::middleware(['auth', 'active', 'verified'])->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
+
+    Route::get('shop-registration', [ShopPageController::class, 'registration'])
+        ->middleware('role:CUSTOMER')
+        ->name('shop-registration');
 });
 
 Route::middleware(['auth', 'active', 'verified', 'role:ADMIN'])->prefix('admin')->name('admin.')->group(function () {
@@ -32,6 +37,12 @@ Route::middleware(['auth', 'active', 'verified', 'role:ADMIN'])->prefix('admin')
 
 Route::middleware(['auth', 'active', 'verified', 'role:SHOP_OWNER'])->prefix('shop-owner')->name('shop-owner.')->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
+    Route::get('shop', [ShopPageController::class, 'edit'])->name('shop.edit');
+});
+
+// API JSON cho các trang React cùng domain: dùng phiên đăng nhập và CSRF của nhóm web, không cần token.
+Route::middleware(['auth', 'active', 'verified'])->prefix('api')->name('api.')->group(function () {
+    require __DIR__.'/shop.php';
 });
 
 require __DIR__.'/auth.php';

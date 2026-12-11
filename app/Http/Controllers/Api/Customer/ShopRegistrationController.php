@@ -15,8 +15,7 @@ use Illuminate\Http\JsonResponse;
  * POST /api/customer/shop-registration: khách hàng gửi đăng ký mở cửa hàng.
  *
  * Cửa hàng được tạo ở trạng thái PENDING, chờ admin duyệt (SCRUM-138).
- * Frontend (SellerRegisterShopPage) còn đọc data.accessToken và data.user để cập nhật phiên đăng nhập;
- * hai trường này sẽ được bổ sung khi có đăng nhập bằng token (SCRUM-58) và phân quyền (SCRUM-66).
+ * Đăng nhập bằng phiên (cookie) nên không trả accessToken như bản Spring.
  */
 class ShopRegistrationController extends Controller
 {
