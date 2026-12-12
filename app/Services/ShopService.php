@@ -62,7 +62,10 @@ class ShopService
      */
     public function update(Shop $shop, array $data): Shop
     {
-        $shop->fill($this->profileAttributes($shop->owner, $data));
+        $owner = $shop->owner;
+        abort_if($owner === null || $shop->status->isRestricted(), 403, 'Không thể chỉnh sửa cửa hàng đang bị khóa hoặc đã đóng.');
+
+        $shop->fill($this->profileAttributes($owner, $data));
         $shop->save();
 
         return $shop;
@@ -76,6 +79,8 @@ class ShopService
      */
     public function updateImage(Shop $shop, string $kind, UploadedFile $file): Shop
     {
+        abort_if($shop->owner_user_id === null || $shop->status->isRestricted(), 403, 'Không thể chỉnh sửa cửa hàng đang bị khóa hoặc đã đóng.');
+
         $column = $kind === 'banner' ? 'banner_url' : 'logo_url';
         $previousUrl = $shop->{$column};
 

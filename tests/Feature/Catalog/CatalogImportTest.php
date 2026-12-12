@@ -164,13 +164,28 @@ class CatalogImportTest extends TestCase
         $this->assertDatabaseHas('products', ['slug' => 'good']);
     }
 
+    public function test_import_enforces_the_same_limit_shown_on_the_form(): void
+    {
+        [$owner] = $this->owner();
+        $this->withoutVite();
+        $this->actingAs($owner)->get(route('shop-owner.products.import'))
+            ->assertInertia(fn (Assert $page) => $page->where('maxUploadKiB', fn (int $limit) => $limit > 0 && $limit <= 5120));
+
+        $response = $this->get(route('shop-owner.products.import'));
+        $limit = $response->inertiaProps('maxUploadKiB');
+        $this->assertIsInt($limit);
+        $this->postJson(route('shop-owner.products.import.store'), [
+            'file' => UploadedFile::fake()->create('products.csv', $limit + 1),
+        ])->assertUnprocessable()->assertJsonValidationErrors('file');
+    }
+
     /** @return array{User, Shop} */
     private function owner(): array
     {
         $user = User::factory()->create();
         $user->assignRole('SHOP_OWNER');
 
-        return [$user, Shop::factory()->create(['owner_user_id' => $user->id])];
+        return [$user, Shop::factory()->active()->create(['owner_user_id' => $user->id])];
     }
 
     /** @param list<list<string>> $rows */

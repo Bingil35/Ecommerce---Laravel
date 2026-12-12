@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Enums\ShopStatus;
 use Database\Factories\ShopFactory;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -15,7 +17,7 @@ use Illuminate\Support\Str;
  * Cửa hàng, theo bảng shops trong "Danh sách bảng" (khóa chính UUID).
  *
  * @property string $id
- * @property int $owner_user_id
+ * @property int|null $owner_user_id
  * @property string $shop_name
  * @property string $slug
  * @property string|null $logo_url
@@ -32,7 +34,7 @@ use Illuminate\Support\Str;
  * @property ShopStatus $status
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
- * @property-read User $owner
+ * @property-read User|null $owner
  */
 class Shop extends Model
 {
@@ -125,5 +127,13 @@ class Shop extends Model
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_user_id');
+    }
+
+    /** @param Builder<Shop> $query */
+    #[Scope]
+    protected function openForSales(Builder $query): void
+    {
+        $query->where('status', ShopStatus::Active->value)
+            ->whereHas('owner', fn (Builder $owner) => $owner->where('status', User::STATUS_ACTIVE));
     }
 }

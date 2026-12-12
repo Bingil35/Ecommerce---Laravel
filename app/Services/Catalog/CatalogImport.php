@@ -2,7 +2,9 @@
 
 namespace App\Services\Catalog;
 
+use App\Enums\ShopStatus;
 use App\Models\Shop;
+use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -26,7 +28,12 @@ class CatalogImport
         $products = $this->parse($path, $xlsx);
 
         return DB::transaction(function () use ($shop, $products): array {
-            $shop->newQuery()->whereKey($shop->id)->lockForUpdate()->firstOrFail();
+            // Cùng thứ tự khóa với xóa tài khoản: user trước, shop sau.
+            $owner = User::query()->whereKey($shop->owner_user_id)->lockForUpdate()->first();
+            abort_unless($owner?->isActive(), 403);
+
+            $currentShop = $owner->shop()->whereKey($shop->id)->lockForUpdate()->firstOrFail();
+            abort_unless($currentShop->status === ShopStatus::Active, 403, 'Chỉ cửa hàng đang hoạt động mới có thể nhập sản phẩm.');
 
             $categories = DB::table('categories')
                 ->whereIn('slug', array_filter(array_column($products, 'category'), fn ($slug) => $slug !== ''))
@@ -50,8 +57,8 @@ class CatalogImport
             }
 
             $variantCount = 0;
-            foreach ($products as $slug => $product) {
-                $this->store($shop, $product['slug'], $product, $categories->get($product['category']));
+            foreach ($products as $product) {
+                $this->store($currentShop, $product['slug'], $product, $categories->get($product['category']));
                 $variantCount += count($product['variants']);
             }
 
