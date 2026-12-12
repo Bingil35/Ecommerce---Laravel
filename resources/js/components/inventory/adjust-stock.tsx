@@ -188,19 +188,19 @@ export default function AdjustStock({
                                 />
                             </div>
                         </fieldset>
-                        {form.hasErrors && (
-                            <ul
-                                role="alert"
-                                className="list-disc space-y-1 pl-5 text-sm text-destructive"
-                            >
-                                {Object.entries(form.errors).map(
-                                    ([field, error]) => (
-                                        <li key={field}>{error}</li>
-                                    ),
-                                )}
-                            </ul>
-                        )}
                     </div>
+                    {form.hasErrors && (
+                        <ul
+                            role="alert"
+                            className="max-h-[25dvh] shrink-0 list-disc space-y-1 overflow-y-auto overscroll-contain pl-5 text-sm text-destructive"
+                        >
+                            {Object.entries(form.errors).map(
+                                ([field, error]) => (
+                                    <li key={field}>{error}</li>
+                                ),
+                            )}
+                        </ul>
+                    )}
                     <DialogFooter className="shrink-0 flex-row flex-wrap justify-end">
                         <Button
                             type="button"
