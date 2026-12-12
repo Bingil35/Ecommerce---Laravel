@@ -8,6 +8,7 @@ use App\Services\Catalog\CatalogSheet;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -139,6 +140,50 @@ class ProductManagementTest extends TestCase
         $this->assertDatabaseCount('inventory_movements', 3);
         $this->getJson("$root/inventory/$variant/history")->assertOk()->assertJsonPath('data.0.quantity_after', 7);
         $this->create('ao-xanh', 'DRAFT');
+    }
+
+    public function test_archive_migration_rolls_back_reused_keys_without_losing_stock_history(): void
+    {
+        $root = self::ROOT;
+        $archivedProduct = $this->create(status: 'DRAFT');
+        $this->delete("$root/$archivedProduct")->assertSessionHasNoErrors();
+        $product = $this->create(status: 'DRAFT');
+
+        $data = $this->edit($product);
+        $archived = array_pop($data['variants']);
+        $data['status'] = 'DRAFT';
+        $this->put("$root/$product", $data)->assertSessionHasNoErrors();
+        $data['revision']++;
+        $data['variants'][] = $this->data()['variants'][1];
+        $this->put("$root/$product", $data)->assertSessionHasNoErrors();
+
+        $variants = DB::table('product_variants')->where('product_id', $product);
+        $live = (clone $variants)->where('sku', $archived['sku'])->where('status', 'INACTIVE')->sole();
+        $otherProductVariant = DB::table('product_variants')->where('product_id', $archivedProduct)->where('sku', $live->sku)->sole();
+        $movements = DB::table('inventory_movements')->orderBy('id')->get()->all();
+
+        $migration = require database_path('migrations/2026_12_12_030000_add_product_archive_keys.php');
+        $migration->down();
+
+        $this->assertFalse(Schema::hasColumn('products', 'archive_key'));
+        $this->assertFalse(Schema::hasColumn('product_variants', 'archive_key'));
+        $this->assertTrue(Schema::hasIndex('products', ['slug'], 'unique'));
+        $this->assertTrue(Schema::hasIndex('product_variants', ['product_id', 'sku'], 'unique'));
+        $this->assertTrue(Schema::hasIndex('product_variants', ['product_id', 'combination_key'], 'unique'));
+
+        $this->assertDatabaseHas('products', ['id' => $product, 'slug' => 'ao-xanh']);
+        $this->assertDatabaseHas('products', ['id' => $archivedProduct, 'status' => 'ARCHIVED']);
+        $this->assertDatabaseHas('product_variants', [
+            'id' => $live->id, 'sku' => $live->sku, 'combination_key' => $live->combination_key,
+        ]);
+        $this->assertDatabaseHas('product_variants', [
+            'id' => $otherProductVariant->id, 'sku' => $otherProductVariant->sku, 'combination_key' => $otherProductVariant->combination_key,
+        ]);
+        $archivedVariant = (clone $variants)->where('id', $archived['id'])->sole();
+        $this->assertNotSame($live->sku, $archivedVariant->sku);
+        $this->assertNotSame($live->combination_key, $archivedVariant->combination_key);
+        $this->assertEquals($movements, DB::table('inventory_movements')->orderBy('id')->get()->all());
+        $this->assertDatabaseHas('inventories', ['variant_id' => $archivedVariant->id, 'quantity' => 2]);
     }
 
     public function test_stale_edits_and_stale_approval_fail_and_rejection_cannot_be_bypassed(): void
