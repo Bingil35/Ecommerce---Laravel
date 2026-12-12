@@ -175,7 +175,10 @@ class AdminCatalogTest extends TestCase
         $this->patch("/admin/catalog/product_tags/$second/status", ['status' => 'INACTIVE'])->assertRedirect();
         $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where("tags.$product", ['Mới']));
         $this->patch("/admin/catalog/brands/$brand/status", ['status' => 'INACTIVE'])->assertRedirect();
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->has('brands', 0)->has('products.data', 0)->has('tags', 0));
+        $this->get('/')->assertInertia(fn (Assert $page) => $page
+            ->has('brands', 0)->has('products.data', 1)
+            ->where('products.data.0.id', $product)->where('products.data.0.brand_id', null)
+            ->where("tags.$product", ['Mới']));
         $this->get('/?brand=sen')->assertNotFound();
         $this->put($url, [...$assigned, 'brand_id' => null, 'tag_ids' => []])->assertSessionHasNoErrors();
         $this->assertDatabaseCount('product_tag_mappings', 0);
