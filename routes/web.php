@@ -1,8 +1,9 @@
 <?php
 
+use App\Http\Controllers\StorefrontController;
 use Illuminate\Support\Facades\Route;
 
-Route::inertia('/', 'welcome')->name('home');
+Route::get('/', StorefrontController::class)->name('home');
 
 // Công khai: phải đọc được khi chưa đăng nhập (liên kết từ form đăng ký).
 Route::inertia('dieu-khoan-su-dung', 'legal/terms')->name('terms');
@@ -28,6 +29,7 @@ Route::middleware(['auth', 'active', 'verified'])->group(function () {
 
 Route::middleware(['auth', 'active', 'verified', 'role:ADMIN'])->prefix('admin')->name('admin.')->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
+    require __DIR__.'/admin-catalog.php';
 });
 
 Route::middleware(['auth', 'active', 'verified', 'role:SHOP_OWNER'])->prefix('shop-owner')->name('shop-owner.')->group(function () {
