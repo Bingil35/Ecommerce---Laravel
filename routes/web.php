@@ -32,6 +32,7 @@ Route::middleware(['auth', 'active', 'verified', 'role:ADMIN'])->prefix('admin')
 
 Route::middleware(['auth', 'active', 'verified', 'role:SHOP_OWNER'])->prefix('shop-owner')->name('shop-owner.')->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
+    require __DIR__.'/catalog.php';
 });
 
 require __DIR__.'/auth.php';
