@@ -24,6 +24,7 @@ class InventoryController
 
         $inventory = $this->inventory($this->shop($request), $stock)
             ->when($lowStock, fn (Builder $query) => $query
+                ->where('product_variants.status', '<>', 'ARCHIVED')
                 ->whereRaw('inventories.quantity <= inventories.reserved_quantity + inventories.low_stock_threshold'))
             ->orderBy('products.name')
             ->orderBy('product_variants.sku')
@@ -107,6 +108,7 @@ class InventoryController
                 'inventories.quantity', 'inventories.reserved_quantity', 'inventories.low_stock_threshold',
             ])
             ->selectRaw('CASE WHEN inventories.quantity >= inventories.reserved_quantity THEN inventories.quantity - inventories.reserved_quantity ELSE 0 END AS available_quantity')
+            ->selectRaw("CASE WHEN product_variants.status = 'ARCHIVED' THEN 1 ELSE 0 END AS archived")
             ->selectRaw('CASE WHEN inventories.quantity <= inventories.reserved_quantity + inventories.low_stock_threshold THEN 1 ELSE 0 END AS low_stock');
     }
 
