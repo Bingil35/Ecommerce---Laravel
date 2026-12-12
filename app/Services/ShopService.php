@@ -62,8 +62,16 @@ class ShopService
      */
     public function update(Shop $shop, array $data): Shop
     {
-        $shop->fill($this->profileAttributes($shop->owner, $data));
-        $shop->save();
+        $updated = $shop->getConnection()->transaction(function () use ($shop, $data): Shop {
+            [$current, $owner] = $this->lockEditableShop($shop);
+            $current->fill($this->profileAttributes($owner, $data));
+            $current->save();
+
+            return $current;
+        }, 3);
+
+        $shop->setRawAttributes($updated->getAttributes(), sync: true);
+        $shop->unsetRelation('owner');
 
         return $shop;
     }
@@ -77,7 +85,6 @@ class ShopService
     public function updateImage(Shop $shop, string $kind, UploadedFile $file): Shop
     {
         $column = $kind === 'banner' ? 'banner_url' : 'logo_url';
-        $previousUrl = $shop->{$column};
 
         $extension = $file->guessExtension() ?? 'jpg';
         $path = $file->storeAs(
@@ -91,21 +98,41 @@ class ShopService
         }
 
         try {
-            $shop->{$column} = '/storage/'.$path;
-            $shop->save();
+            [$updated, $previousPath] = $shop->getConnection()->transaction(function () use ($shop, $column, $path): array {
+                [$current] = $this->lockEditableShop($shop);
+                $previousUrl = $current->{$column};
+                $current->{$column} = '/storage/'.$path;
+                $current->save();
+
+                return [$current, $previousUrl === null ? null : $this->ownUploadedImagePath($current, $previousUrl)];
+            }, 3);
         } catch (Throwable $e) {
             Storage::disk(self::IMAGE_DISK)->delete($path);
 
             throw $e;
         }
 
-        $previousPath = is_string($previousUrl) ? $this->ownUploadedImagePath($shop, $previousUrl) : null;
+        $shop->setRawAttributes($updated->getAttributes(), sync: true);
+        $shop->unsetRelation('owner');
 
         if ($previousPath !== null) {
             Storage::disk(self::IMAGE_DISK)->delete($previousPath);
         }
 
         return $shop;
+    }
+
+    /** @return array{Shop, User} */
+    private function lockEditableShop(Shop $shop): array
+    {
+        // Cùng thứ tự khóa với xóa tài khoản: user trước, shop sau.
+        $owner = User::on($shop->getConnection()->getName())->whereKey($shop->owner_user_id)->lockForUpdate()->first();
+        abort_unless($owner?->isActive(), 403, 'Không thể chỉnh sửa cửa hàng khi tài khoản chủ shop không còn hoạt động.');
+
+        $current = $owner->shop()->whereKey($shop->id)->lockForUpdate()->first();
+        abort_if($current === null || $current->status->isRestricted(), 403, 'Không thể chỉnh sửa cửa hàng đang bị khóa hoặc đã đóng.');
+
+        return [$current, $owner];
     }
 
     /**

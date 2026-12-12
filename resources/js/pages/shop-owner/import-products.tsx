@@ -12,7 +12,6 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useFlashToast } from '@/hooks/use-flash-toast';
 import { index } from '@/routes/shop-owner/products';
 import { store } from '@/routes/shop-owner/products/import';
 
@@ -27,10 +26,17 @@ const fieldNames: Record<string, string> = {
     options: 'Phân loại',
 };
 
-export default function ImportProducts() {
-    useFlashToast();
+export default function ImportProducts({
+    maxUploadKiB,
+}: {
+    maxUploadKiB: number;
+}) {
     const form = useForm<{ file: File | null }>({ file: null });
     const input = useRef<HTMLInputElement>(null);
+    const limitLabel =
+        maxUploadKiB % 1024 === 0
+            ? `${maxUploadKiB / 1024} MiB`
+            : `${new Intl.NumberFormat('vi-VN').format(maxUploadKiB)} KiB`;
     const errors = Object.entries(form.errors)
         .map(([key, message]) => {
             const [, row, field] = key.split('.');
@@ -59,7 +65,7 @@ export default function ImportProducts() {
     }
 
     return (
-        <main className="flex flex-col items-start gap-4 p-4 md:p-6">
+        <div className="flex flex-col items-start gap-4 p-4 md:p-6">
             <Head title="Nhập sản phẩm" />
             <Button asChild variant="ghost">
                 <Link href={index()}>
@@ -71,8 +77,9 @@ export default function ImportProducts() {
                 <CardHeader>
                     <h1 className="text-xl font-semibold">Nhập sản phẩm</h1>
                     <CardDescription id="catalog-import-hint">
-                        Chọn tệp CSV UTF-8 hoặc Excel .xlsx, tối đa 5 MB và
-                        1.000 dòng dữ liệu. Excel chỉ đọc trang tính đầu tiên.
+                        Chọn tệp CSV UTF-8 hoặc Excel .xlsx, tối đa {limitLabel}{' '}
+                        và 1.000 dòng dữ liệu. Excel chỉ đọc trang tính đầu
+                        tiên.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-5">
@@ -89,10 +96,21 @@ export default function ImportProducts() {
                                 aria-describedby="catalog-import-hint"
                                 onChange={(event) => {
                                     form.clearErrors();
-                                    form.setData(
-                                        'file',
-                                        event.target.files?.[0] ?? null,
-                                    );
+                                    const file =
+                                        event.target.files?.[0] ?? null;
+                                    if (
+                                        file &&
+                                        file.size > maxUploadKiB * 1024
+                                    ) {
+                                        form.setData('file', null);
+                                        form.setError(
+                                            'file',
+                                            `Tệp vượt quá giới hạn ${limitLabel}.`,
+                                        );
+                                        event.target.value = '';
+                                        return;
+                                    }
+                                    form.setData('file', file);
                                 }}
                             />
                         </div>
@@ -150,6 +168,6 @@ export default function ImportProducts() {
                     </div>
                 </CardContent>
             </Card>
-        </main>
+        </div>
     );
 }

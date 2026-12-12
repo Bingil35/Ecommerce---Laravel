@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Enums\ShopStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
@@ -101,6 +102,18 @@ class ProfileController extends Controller
         $avatarPath = $user->getConnection()->transaction(function () use ($user): ?string {
             $profile = $user->newQuery()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $avatarPath = $profile->avatarStoragePath();
+
+            // Đóng shop nhưng giữ các ID được dùng trong lịch sử giao dịch và đánh giá.
+            $profile->shop()->update([
+                'owner_user_id' => null,
+                'status' => ShopStatus::Closed->value,
+                'phone' => null,
+                'email' => null,
+                'address' => null,
+                'address_province' => null,
+                'address_ward' => null,
+                'address_detail' => null,
+            ]);
 
             if (! $profile->delete()) {
                 throw new RuntimeException('Unable to delete the account.');

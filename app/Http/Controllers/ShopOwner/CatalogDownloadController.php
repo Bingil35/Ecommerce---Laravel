@@ -23,6 +23,7 @@ class CatalogDownloadController
     {
         $shop = $request->attributes->get(Shop::class);
         abort_unless($shop instanceof Shop, 404);
+        abort_if($shop->status->isRestricted(), 403, 'Không thể tải danh mục của cửa hàng đang bị khóa hoặc đã đóng.');
 
         return $shop;
     }

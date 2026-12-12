@@ -9,6 +9,7 @@ use App\Services\ShopService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class ShopServiceTest extends TestCase
@@ -164,6 +165,35 @@ class ShopServiceTest extends TestCase
         $this->assertSame('Lưu form', $shop->shop_name);
         $this->assertSame('/storage/shops/1/logo-new.png', $shop->logo_url);
         $this->assertSame('/storage/shops/1/banner.png', $shop->banner_url);
+    }
+
+    public function test_a_stale_profile_update_cannot_restore_contact_details_after_account_deletion(): void
+    {
+        $owner = User::factory()->create();
+        $shop = Shop::factory()->for($owner, 'owner')->active()->create();
+        $shop->load('owner');
+
+        $this->actingAs($owner)->delete(route('profile.destroy'), ['password' => 'password'])
+            ->assertRedirect(route('home'));
+
+        try {
+            $this->service->update($shop, [
+                'shop_name' => 'Stale update',
+                'phone' => '0987654321',
+            ]);
+            $this->fail('A stale update must be rejected.');
+        } catch (HttpException $exception) {
+            $this->assertSame(403, $exception->getStatusCode());
+        }
+
+        $this->assertDatabaseHas('shops', [
+            'id' => $shop->id,
+            'shop_name' => $shop->shop_name,
+            'owner_user_id' => null,
+            'status' => ShopStatus::Closed->value,
+            'email' => null,
+            'phone' => null,
+        ]);
     }
 
     public function test_register_ignores_image_urls_given_by_the_client()

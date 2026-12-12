@@ -2,6 +2,7 @@
 
 namespace App\Services\Catalog;
 
+use App\Enums\ShopStatus;
 use App\Models\Shop;
 use App\Models\User;
 use App\Services\Inventory\Stock;
@@ -23,12 +24,17 @@ class CatalogImport
     public function __construct(private CatalogInput $input, private Stock $stock) {}
 
     /** @return array{products: int, variants: int} */
-    public function import(Shop $shop, string $path, bool $xlsx, User $actor): array
+    public function import(Shop $shop, string $path, bool $xlsx): array
     {
         $products = $this->parse($path, $xlsx);
 
-        return DB::transaction(function () use ($shop, $products, $actor): array {
-            $shop->newQuery()->whereKey($shop->id)->lockForUpdate()->firstOrFail();
+        return DB::transaction(function () use ($shop, $products): array {
+            // Cùng thứ tự khóa với xóa tài khoản: user trước, shop sau.
+            $owner = User::query()->whereKey($shop->owner_user_id)->lockForUpdate()->first();
+            abort_unless($owner?->isActive(), 403);
+
+            $currentShop = $owner->shop()->whereKey($shop->id)->lockForUpdate()->firstOrFail();
+            abort_unless($currentShop->status === ShopStatus::Active, 403, 'Chỉ cửa hàng đang hoạt động mới có thể nhập sản phẩm.');
 
             $categories = DB::table('categories')
                 ->whereIn('slug', array_filter(array_column($products, 'category'), fn ($slug) => $slug !== ''))
@@ -52,8 +58,8 @@ class CatalogImport
             }
 
             $variantCount = 0;
-            foreach ($products as $slug => $product) {
-                $this->store($shop, $product['slug'], $product, $categories->get($product['category']), $actor);
+            foreach ($products as $product) {
+                $this->store($currentShop, $product['slug'], $product, $categories->get($product['category']), $owner);
                 $variantCount += count($product['variants']);
             }
 

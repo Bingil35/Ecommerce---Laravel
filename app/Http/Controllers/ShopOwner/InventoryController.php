@@ -100,6 +100,7 @@ class InventoryController
     {
         $shop = $request->attributes->get(Shop::class);
         abort_unless($shop instanceof Shop, 404);
+        abort_if($shop->status->isRestricted(), 403);
 
         return $shop;
     }

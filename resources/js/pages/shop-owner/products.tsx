@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, useForm } from '@inertiajs/react';
 import { Download, FileSpreadsheet, Package, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -8,10 +8,18 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
-import { index as inventoryIndex } from '@/routes/shop-owner/products/inventory';
 
 type Props = {
-    hasShop: boolean;
+    shopStatus:
+        | 'PENDING'
+        | 'ACTIVE'
+        | 'REJECTED'
+        | 'PAUSED'
+        | 'SUSPENDED'
+        | 'CLOSED'
+        | null;
+    sellingStatusUrl: string | null;
+    inventoryUrl: string | null;
     importUrl: string | null;
     downloads: {
         templateCsv: string;
@@ -21,9 +29,34 @@ type Props = {
     } | null;
 };
 
-export default function Products({ hasShop, importUrl, downloads }: Props) {
+const statusMessages: Record<
+    Exclude<Props['shopStatus'], 'ACTIVE' | null>,
+    string
+> = {
+    PENDING: 'Cửa hàng đang chờ duyệt. Chưa thể nhập sản phẩm.',
+    REJECTED: 'Cửa hàng chưa được duyệt. Chưa thể nhập sản phẩm.',
+    PAUSED: 'Cửa hàng đang tạm nghỉ. Bạn không thể nhập sản phẩm cho đến khi mở bán lại.',
+    SUSPENDED:
+        'Cửa hàng đang bị đình chỉ. Bạn không thể quản lý danh mục hoặc tự mở bán lại.',
+    CLOSED: 'Cửa hàng đã đóng và không thể mở bán lại.',
+};
+
+export default function Products({
+    shopStatus,
+    sellingStatusUrl,
+    inventoryUrl,
+    importUrl,
+    downloads,
+}: Props) {
+    const pauseForm = useForm({});
+    const isPaused = shopStatus === 'PAUSED';
+    const statusMessage =
+        shopStatus === null
+            ? 'Bạn cần có cửa hàng để sử dụng chức năng này.'
+            : shopStatus !== 'ACTIVE' && statusMessages[shopStatus];
+
     return (
-        <main className="flex flex-col gap-6 p-4 md:p-6">
+        <div className="flex flex-col gap-6 p-4 md:p-6">
             <Head title="Danh mục sản phẩm" />
             <header>
                 <h1 className="text-2xl font-semibold">Danh mục sản phẩm</h1>
@@ -32,30 +65,50 @@ export default function Products({ hasShop, importUrl, downloads }: Props) {
                 </p>
             </header>
 
-            {!hasShop && (
-                <p role="status" className="rounded-lg border p-4 text-sm">
-                    Bạn cần có cửa hàng để sử dụng chức năng này.
-                </p>
+            {(statusMessage || sellingStatusUrl) && (
+                <div className="flex flex-wrap items-center gap-3 rounded-lg border p-4 text-sm">
+                    {statusMessage && <p role="status">{statusMessage}</p>}
+                    {sellingStatusUrl && (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={pauseForm.processing}
+                            onClick={() => {
+                                pauseForm.transform(() => ({
+                                    paused: !isPaused,
+                                }));
+                                pauseForm.patch(sellingStatusUrl, {
+                                    preserveScroll: true,
+                                });
+                            }}
+                        >
+                            {isPaused ? 'Mở bán lại' : 'Tạm nghỉ bán'}
+                        </Button>
+                    )}
+                </div>
             )}
 
-            {hasShop && (
+            {(downloads || importUrl || inventoryUrl) && (
                 <div className="grid gap-4 lg:grid-cols-2">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Quản lý tồn kho</CardTitle>
-                            <CardDescription>
-                                Xem tồn theo SKU, điều chỉnh và theo dõi cảnh
-                                báo.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <Button asChild>
-                                <Link href={inventoryIndex()}>
-                                    <Package aria-hidden="true" /> Mở tồn kho
-                                </Link>
-                            </Button>
-                        </CardContent>
-                    </Card>
+                    {inventoryUrl && (
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>Quản lý tồn kho</CardTitle>
+                                <CardDescription>
+                                    Xem tồn theo SKU, điều chỉnh và theo dõi
+                                    cảnh báo.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <Button asChild>
+                                    <Link href={inventoryUrl}>
+                                        <Package aria-hidden="true" /> Mở tồn
+                                        kho
+                                    </Link>
+                                </Button>
+                            </CardContent>
+                        </Card>
+                    )}
                     {downloads && (
                         <>
                             <Card>
@@ -87,7 +140,8 @@ export default function Products({ hasShop, importUrl, downloads }: Props) {
                                     <CardTitle>Xuất sản phẩm</CardTitle>
                                     <CardDescription>
                                         Tải thông tin sản phẩm, biến thể và tồn
-                                        kho.
+                                        kho. Chọn Excel nếu cần giữ nguyên văn
+                                        bản để nhập lại.
                                     </CardDescription>
                                 </CardHeader>
                                 <CardContent className="flex flex-wrap gap-2">
@@ -128,6 +182,6 @@ export default function Products({ hasShop, importUrl, downloads }: Props) {
                     )}
                 </div>
             )}
-        </main>
+        </div>
     );
 }

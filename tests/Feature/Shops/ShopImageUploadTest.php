@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Shops;
 
+use App\Enums\ShopStatus;
 use App\Http\Requests\Shop\UploadShopImageRequest;
 use App\Models\Shop;
 use App\Services\ShopService;
@@ -10,6 +11,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Feature\Shops\Concerns\CreatesImageUploads;
 use Tests\TestCase;
 
@@ -96,6 +98,39 @@ class ShopImageUploadTest extends TestCase
 
         $disk->assertMissing($oldPath);
         $disk->assertExists(substr((string) $shop->fresh()?->banner_url, strlen('/storage/')));
+    }
+
+    public function test_a_stale_upload_cannot_add_an_image_to_a_shop_suspended_after_loading(): void
+    {
+        $disk = Storage::fake(ShopService::IMAGE_DISK);
+        $shop = Shop::factory()->active()->create();
+        Shop::query()->whereKey($shop->id)->update(['status' => ShopStatus::Suspended->value]);
+
+        try {
+            (new ShopService)->updateImage($shop, 'logo', $this->png());
+            $this->fail('A stale upload must be rejected.');
+        } catch (HttpException $exception) {
+            $this->assertSame(403, $exception->getStatusCode());
+        }
+
+        $this->assertNull($shop->fresh()?->logo_url);
+        $this->assertSame([], $disk->allFiles("shops/{$shop->id}"));
+    }
+
+    public function test_replacing_an_image_from_a_stale_shop_removes_the_current_previous_upload(): void
+    {
+        $disk = Storage::fake(ShopService::IMAGE_DISK);
+        $shop = Shop::factory()->create();
+        $stale = $shop->fresh();
+        $this->assertNotNull($stale);
+        $service = new ShopService;
+
+        $service->updateImage($shop, 'logo', $this->png('first.png'));
+        $first = substr((string) $shop->logo_url, strlen('/storage/'));
+        $service->updateImage($stale, 'logo', $this->png('second.png'));
+
+        $disk->assertMissing($first);
+        $disk->assertExists(substr((string) $stale->logo_url, strlen('/storage/')));
     }
 
     public function test_images_not_stored_by_the_shop_upload_are_never_deleted()
