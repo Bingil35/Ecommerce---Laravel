@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\ShopOwner;
 
 use App\Models\Shop;
+use App\Models\User;
 use App\Services\Catalog\CatalogImport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -24,7 +25,9 @@ class CatalogImportController
             throw ValidationException::withMessages(['file' => 'Không đọc được tệp tải lên.']);
         }
 
-        $counts = $import->import($shop, $path, strtolower($file->getClientOriginalExtension()) === 'xlsx');
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403);
+        $counts = $import->import($shop, $path, strtolower($file->getClientOriginalExtension()) === 'xlsx', $actor);
         if ($request->expectsJson()) {
             return response()->json($counts, 201);
         }

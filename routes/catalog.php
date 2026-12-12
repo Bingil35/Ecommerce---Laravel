@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ShopOwner\InventoryController;
 use App\Http\Middleware\ResolveOwnedCatalogShop;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -23,6 +24,9 @@ Route::prefix('products')->name('products.')->group(function () {
     })->name('index');
 
     Route::middleware(ResolveOwnedCatalogShop::class)->group(function () {
+        Route::get('inventory', [InventoryController::class, 'index'])->name('inventory.index');
+        Route::patch('inventory/{variant}', [InventoryController::class, 'update'])->whereUuid('variant')->name('inventory.update');
+
         foreach (['downloads', 'import'] as $feature) {
             $file = __DIR__.'/catalog/'.$feature.'.php';
 

@@ -3,6 +3,8 @@
 namespace App\Services\Catalog;
 
 use App\Models\Shop;
+use App\Models\User;
+use App\Services\Inventory\Stock;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -18,14 +20,14 @@ use stdClass;
  */
 class CatalogImport
 {
-    public function __construct(private CatalogInput $input) {}
+    public function __construct(private CatalogInput $input, private Stock $stock) {}
 
     /** @return array{products: int, variants: int} */
-    public function import(Shop $shop, string $path, bool $xlsx): array
+    public function import(Shop $shop, string $path, bool $xlsx, User $actor): array
     {
         $products = $this->parse($path, $xlsx);
 
-        return DB::transaction(function () use ($shop, $products): array {
+        return DB::transaction(function () use ($shop, $products, $actor): array {
             $shop->newQuery()->whereKey($shop->id)->lockForUpdate()->firstOrFail();
 
             $categories = DB::table('categories')
@@ -51,7 +53,7 @@ class CatalogImport
 
             $variantCount = 0;
             foreach ($products as $slug => $product) {
-                $this->store($shop, $product['slug'], $product, $categories->get($product['category']));
+                $this->store($shop, $product['slug'], $product, $categories->get($product['category']), $actor);
                 $variantCount += count($product['variants']);
             }
 
@@ -245,7 +247,7 @@ class CatalogImport
     }
 
     /** @param Product $product */
-    private function store(Shop $shop, string $slug, array $product, ?string $category): void
+    private function store(Shop $shop, string $slug, array $product, ?string $category, User $actor): void
     {
         $id = (string) Str::uuid();
         $now = now();
@@ -268,9 +270,7 @@ class CatalogImport
                 'id' => $variantId, 'product_id' => $id, 'sku' => $variant['sku'], 'price' => $variant['price'],
                 'combination_key' => $variant['combination'], 'created_at' => $now, 'updated_at' => $now,
             ]);
-            DB::table('inventories')->insert([
-                'id' => (string) Str::uuid(), 'variant_id' => $variantId, 'quantity' => $variant['stock'], 'updated_at' => $now,
-            ]);
+            $this->stock->initialize($variantId, $variant['stock'], $actor);
 
             foreach ($variant['options'] as $name => $value) {
                 $nameKey = $this->normalize($name);
