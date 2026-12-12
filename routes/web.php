@@ -37,3 +37,4 @@ Route::middleware(['auth', 'active', 'verified', 'role:SHOP_OWNER'])->prefix('sh
 
 require __DIR__.'/auth.php';
 require __DIR__.'/settings.php';
+require __DIR__.'/customer-addresses.php';

@@ -1,9 +1,10 @@
-import { Link } from '@inertiajs/react';
-import { Palette, ShieldCheck, UserRound } from 'lucide-react';
+import { Link, usePage } from '@inertiajs/react';
+import { MapPin, Palette, ShieldCheck, UserRound } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
 import { Button } from '@/components/ui/button';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { cn, toUrl } from '@/lib/utils';
+import { addresses as addressBook } from '@/routes/account';
 import { edit as editAppearance } from '@/routes/appearance';
 import { edit } from '@/routes/profile';
 import { edit as editSecurity } from '@/routes/security';
@@ -29,6 +30,16 @@ const sidebarNavItems: NavItem[] = [
 
 export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
+    const { auth } = usePage().props;
+    const navItems = auth.roles.some(
+        (role) => role === 'CUSTOMER' || role === 'ADMIN',
+    )
+        ? [
+              ...sidebarNavItems.slice(0, 1),
+              { title: 'Địa chỉ nhận hàng', href: addressBook(), icon: MapPin },
+              ...sidebarNavItems.slice(1),
+          ]
+        : sidebarNavItems;
 
     return (
         <div className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
@@ -47,7 +58,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                         className="flex gap-1 overflow-x-auto lg:flex-col"
                         aria-label="Cài đặt tài khoản"
                     >
-                        {sidebarNavItems.map((item, index) => (
+                        {navItems.map((item, index) => (
                             <Button
                                 key={`${toUrl(item.href)}-${index}`}
                                 size="sm"
