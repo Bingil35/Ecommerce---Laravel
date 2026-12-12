@@ -59,12 +59,7 @@ class Stock
 
             if ($delta > 0) {
                 $write->where('quantity', '<=', self::MAX_QUANTITY - $delta);
-                $values['quantity'] = DB::raw('quantity + '.(int) $delta);
-            } elseif ($delta < 0) {
-                $values['quantity'] = DB::raw('quantity - '.abs($delta));
-            } elseif ($reserve > 0) {
-                $values['reserved_quantity'] = DB::raw('reserved_quantity + '.(int) $reserve);
-            } else {
+            } elseif ($delta === 0 && $reserve === 0) {
                 $threshold = $settings['low_stock_threshold'] ?? null;
                 $write->where(function (Builder $query) use ($threshold): void {
                     if ($threshold === null) {
@@ -75,7 +70,12 @@ class Stock
                 });
             }
 
-            $updated = $write->update($values);
+            $updated = match (true) {
+                $delta > 0 => $write->increment('quantity', $delta, $values),
+                $delta < 0 => $write->decrement('quantity', abs($delta), $values),
+                $reserve > 0 => $write->increment('reserved_quantity', $reserve, $values),
+                default => $write->update($values),
+            };
             $row = $inventory->lockForUpdate()->first();
             abort_if($row === null, 404);
 

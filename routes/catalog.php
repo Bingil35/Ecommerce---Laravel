@@ -26,6 +26,7 @@ Route::prefix('products')->name('products.')->group(function () {
     Route::middleware(ResolveOwnedCatalogShop::class)->group(function () {
         Route::get('inventory', [InventoryController::class, 'index'])->name('inventory.index');
         Route::patch('inventory/{variant}', [InventoryController::class, 'update'])->whereUuid('variant')->name('inventory.update');
+        Route::get('inventory/{variant}/history', [InventoryController::class, 'history'])->whereUuid('variant')->name('inventory.history');
 
         foreach (['downloads', 'import'] as $feature) {
             $file = __DIR__.'/catalog/'.$feature.'.php';

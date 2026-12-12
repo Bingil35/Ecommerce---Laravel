@@ -1,5 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
-import { Download, FileSpreadsheet, Upload } from 'lucide-react';
+import { Download, FileSpreadsheet, Package, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -8,6 +8,7 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
+import { index as inventoryIndex } from '@/routes/shop-owner/products/inventory';
 
 type Props = {
     hasShop: boolean;
@@ -39,6 +40,22 @@ export default function Products({ hasShop, importUrl, downloads }: Props) {
 
             {hasShop && (
                 <div className="grid gap-4 lg:grid-cols-2">
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Quản lý tồn kho</CardTitle>
+                            <CardDescription>
+                                Xem tồn theo SKU, điều chỉnh và theo dõi cảnh
+                                báo.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <Button asChild>
+                                <Link href={inventoryIndex()}>
+                                    <Package aria-hidden="true" /> Mở tồn kho
+                                </Link>
+                            </Button>
+                        </CardContent>
+                    </Card>
                     {downloads && (
                         <>
                             <Card>

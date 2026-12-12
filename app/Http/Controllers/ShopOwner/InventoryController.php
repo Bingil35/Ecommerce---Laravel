@@ -7,26 +7,36 @@ use App\Models\User;
 use App\Services\Inventory\Stock;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
 
 class InventoryController
 {
-    public function index(Request $request, Stock $stock): JsonResponse
+    public function index(Request $request, Stock $stock): JsonResponse|Response
     {
         $filters = $request->validate(['low_stock' => ['sometimes', 'boolean']]);
+        $lowStock = (bool) ($filters['low_stock'] ?? false);
 
-        return response()->json($this->inventory($this->shop($request), $stock)
-            ->when($filters['low_stock'] ?? false, fn (Builder $query) => $query
+        $inventory = $this->inventory($this->shop($request), $stock)
+            ->when($lowStock, fn (Builder $query) => $query
                 ->whereRaw('inventories.quantity <= inventories.reserved_quantity + inventories.low_stock_threshold'))
             ->orderBy('products.name')
             ->orderBy('product_variants.sku')
             ->orderBy('product_variants.id')
             ->paginate(25)
-            ->withQueryString());
+            ->appends($lowStock ? ['low_stock' => 1] : []);
+
+        return $request->expectsJson()
+            ? response()->json($inventory)
+            : Inertia::render('shop-owner/inventory', ['inventory' => $inventory, 'lowStock' => $lowStock]);
     }
 
-    public function update(Request $request, string $variant, Stock $stock): JsonResponse
+    public function update(Request $request, string $variant, Stock $stock): JsonResponse|RedirectResponse
     {
         $input = $request->validate([
             'delta' => ['sometimes', 'required', 'integer', 'between:-'.Stock::MAX_QUANTITY.','.Stock::MAX_QUANTITY, 'not_in:0'],
@@ -47,7 +57,31 @@ class InventoryController
 
         $stock->adjust($shop, $variant, $actor, (int) ($input['delta'] ?? 0), $input['reason'], $settings);
 
-        return response()->json(['data' => $this->inventory($shop, $stock)->where('product_variants.id', $variant)->firstOrFail()]);
+        if ($request->expectsJson()) {
+            return response()->json(['data' => $this->inventory($shop, $stock)->where('product_variants.id', $variant)->firstOrFail()]);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Đã lưu cập nhật tồn kho.']);
+
+        return back();
+    }
+
+    public function history(Request $request, string $variant, Stock $stock): JsonResponse|Response
+    {
+        $item = $this->inventory($this->shop($request), $stock)->where('product_variants.id', $variant)->firstOrFail();
+        $movements = DB::table('inventory_movements')
+            ->where('variant_id', $item->variant_id)
+            ->orderByDesc('id')
+            ->paginate(25)
+            ->through(function (\stdClass $movement): \stdClass {
+                $movement->created_at = Carbon::parse($movement->created_at)->toIso8601String();
+
+                return $movement;
+            });
+
+        return $request->expectsJson()
+            ? response()->json($movements)
+            : Inertia::render('shop-owner/inventory-history', ['variant' => $item, 'movements' => $movements]);
     }
 
     private function inventory(Shop $shop, Stock $stock): Builder
