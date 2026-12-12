@@ -63,6 +63,19 @@ class CatalogImportTest extends TestCase
         $this->assertDatabaseCount('inventories', 0);
     }
 
+    public function test_csv_preserves_literal_leading_apostrophes(): void
+    {
+        [$user] = $this->owner();
+
+        $this->actingAs($user)->postJson(route('shop-owner.products.import.store'), ['file' => $this->csv([
+            ['literal', "'@Brand", '', "'=mô tả", 'SKU', '10', '1', ''],
+        ])])->assertCreated();
+
+        $this->assertDatabaseHas('products', [
+            'slug' => 'literal', 'name' => "'@Brand", 'description' => "'=mô tả",
+        ]);
+    }
+
     public function test_xlsx_can_import_text_skus_and_reports_actual_row_numbers(): void
     {
         [$user] = $this->owner();

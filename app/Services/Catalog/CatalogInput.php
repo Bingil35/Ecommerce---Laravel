@@ -63,7 +63,7 @@ class CatalogInput
                     throw ValidationException::withMessages(["rows.$row.csv" => 'Dữ liệu CSV không hợp lệ hoặc không dùng UTF-8.']);
                 }
 
-                yield $row => array_map(fn (?string $cell) => $cell === null ? null : CatalogSheet::unescapeCsvCell($cell), $values);
+                yield $row => $values;
             }
         } finally {
             fclose($stream);

@@ -12,18 +12,6 @@ class CatalogSheet
 
     public static function escapeCsvCell(string $value): string
     {
-        return self::needsCsvPrefix($value) ? "'".$value : $value;
-    }
-
-    public static function unescapeCsvCell(string $value): string
-    {
-        $rest = substr($value, 1);
-
-        return str_starts_with($value, "'") && self::needsCsvPrefix($rest) ? $rest : $value;
-    }
-
-    private static function needsCsvPrefix(string $value): bool
-    {
-        return preg_match("/\A(?:['\t\r\n]|\s*[=+@-])/u", $value) === 1;
+        return preg_match('/\A(?:[\t\r\n]|\s*[=+@-])/u', $value) === 1 ? "'".$value : $value;
     }
 }
