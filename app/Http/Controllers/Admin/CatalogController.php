@@ -6,6 +6,7 @@ use App\Enums\CatalogSection;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\SaveCatalogItem;
 use App\Services\Catalog\CatalogContent;
+use App\Support\UploadLimit;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,7 @@ class CatalogController extends Controller
             ]),
             'products' => $products,
             'search' => $search,
+            'maxUploadKiB' => UploadLimit::catalogKiB(),
             'assignments' => DB::table('product_tag_mappings')
                 ->whereIn('product_id', $products->pluck('id'))
                 ->get()->groupBy('product_id')->map->pluck('product_tag_id'),

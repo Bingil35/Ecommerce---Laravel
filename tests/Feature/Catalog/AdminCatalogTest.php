@@ -5,6 +5,7 @@ namespace Tests\Feature\Catalog;
 use App\Models\Shop;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -159,10 +160,12 @@ class AdminCatalogTest extends TestCase
         $first = $this->item('product_tags', 'Mới');
         $second = $this->item('product_tags', 'Đặc biệt', ['sort_order' => 2]);
         $url = "/admin/catalog/products/$product/labels";
-        $this->put($url, ['brand_id' => $brand, 'tag_ids' => [$first, $second]])->assertSessionHasNoErrors()->assertRedirect();
-        $this->putJson($url, ['brand_id' => (string) Str::uuid(), 'tag_ids' => []])->assertJsonValidationErrors('brand_id');
+        $empty = ['original_brand_id' => null, 'original_tag_ids' => []];
+        $assigned = ['original_brand_id' => $brand, 'original_tag_ids' => [$second, $first]];
+        $this->put($url, [...$empty, 'brand_id' => $brand, 'tag_ids' => [$first, $second]])->assertSessionHasNoErrors()->assertRedirect();
+        $this->putJson($url, [...$assigned, 'brand_id' => (string) Str::uuid(), 'tag_ids' => []])->assertJsonValidationErrors('brand_id');
         foreach ([[$first, $first], [(string) Str::uuid()]] as $invalid) {
-            $this->putJson($url, ['tag_ids' => $invalid])->assertUnprocessable();
+            $this->putJson($url, [...$assigned, 'tag_ids' => $invalid])->assertUnprocessable();
         }
         $this->get('/admin/catalog?tab=products&search='.$product)->assertInertia(fn (Assert $page) => $page
             ->has('products.data', 1)->has("assignments.$product", 2));
@@ -174,13 +177,54 @@ class AdminCatalogTest extends TestCase
         $this->patch("/admin/catalog/brands/$brand/status", ['status' => 'INACTIVE'])->assertRedirect();
         $this->get('/')->assertInertia(fn (Assert $page) => $page->has('brands', 0)->has('products.data', 0)->has('tags', 0));
         $this->get('/?brand=sen')->assertNotFound();
-        $this->put($url, ['brand_id' => null, 'tag_ids' => []])->assertSessionHasNoErrors();
+        $this->put($url, [...$assigned, 'brand_id' => null, 'tag_ids' => []])->assertSessionHasNoErrors();
         $this->assertDatabaseCount('product_tag_mappings', 0);
         $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->has('tags', 0));
-        $this->put($url, ['tag_ids' => [$first]])->assertSessionHasNoErrors();
+        $this->put($url, [...$empty, 'tag_ids' => [$first]])->assertSessionHasNoErrors();
         $this->delete("/admin/catalog/product_tags/$first")->assertSessionHasNoErrors();
         $this->assertDatabaseCount('product_tag_mappings', 0);
         DB::table('shops')->update(['status' => 'PAUSED']);
         $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
+    }
+
+    public function test_stale_label_form_cannot_overwrite_another_admins_changes(): void
+    {
+        $this->actingAs($this->admin());
+        $product = $this->product(null);
+        $first = $this->item('product_tags', 'Mới');
+        $second = $this->item('product_tags', 'Đặc biệt');
+        $url = "/admin/catalog/products/$product/labels";
+        $snapshot = ['original_brand_id' => null, 'original_tag_ids' => []];
+
+        $this->putJson($url, [...$snapshot, 'tag_ids' => [$first]])->assertRedirect();
+        $this->actingAs($this->admin())->putJson($url, [...$snapshot, 'tag_ids' => [$second]])
+            ->assertJsonValidationErrors('original_tag_ids');
+        $this->assertSame([$first], DB::table('product_tag_mappings')->where('product_id', $product)->pluck('product_tag_id')->all());
+
+        $this->putJson($url, [...$snapshot, 'original_tag_ids' => [$first], 'tag_ids' => [$first, $second]])->assertRedirect();
+        $this->assertDatabaseCount('product_tag_mappings', 2);
+    }
+
+    public function test_catalog_image_validation_matches_the_advertised_upload_limit(): void
+    {
+        $this->actingAs($this->admin());
+        $page = $this->get('/admin/catalog')->assertInertia(fn (Assert $page) => $page
+            ->where('maxUploadKiB', fn (int $limit) => $limit > 0 && $limit <= 5120));
+        $limit = $page->inertiaProps('maxUploadKiB');
+        $this->assertLessThanOrEqual(UploadedFile::getMaxFilesize(), $limit * 1024);
+        $postMax = ini_parse_quantity((string) ini_get('post_max_size'));
+        if ($postMax > 0) {
+            $this->assertLessThan($postMax, $limit * 1024);
+        }
+
+        $data = ['name' => 'Banner', 'status' => 'ACTIVE', 'sort_order' => 0];
+        $png = (string) base64_decode(self::$png1x1);
+        $oversized = $this->uploaded('banner.png', str_pad($png, $limit * 1024 + 1, "\0"));
+        $atLimit = $this->uploaded('banner.png', str_pad($png, $limit * 1024, "\0"));
+
+        $this->postJson('/admin/catalog/banners', [...$data, 'image' => $oversized])
+            ->assertJsonValidationErrors('image');
+        $this->post('/admin/catalog/banners', [...$data, 'image' => $atLimit])
+            ->assertRedirect()->assertSessionHasNoErrors();
     }
 }

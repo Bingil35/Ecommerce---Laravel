@@ -34,11 +34,13 @@ export default function ItemEditor({
     section,
     item,
     categories,
+    maxUploadKiB,
     onClose,
 }: {
     section: Section;
     item: Item | null;
     categories: Item[];
+    maxUploadKiB: number;
     onClose: () => void;
 }) {
     const form = useForm({
@@ -49,8 +51,18 @@ export default function ItemEditor({
         status: item?.status ?? 'ACTIVE',
         image: null as File | null,
     });
+    const limitLabel =
+        maxUploadKiB % 1024 === 0
+            ? `${maxUploadKiB / 1024} MiB`
+            : `${new Intl.NumberFormat('vi-VN').format(maxUploadKiB)} KiB`;
+
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        if (form.data.image && form.data.image.size > maxUploadKiB * 1024) {
+            form.setError('image', `Ảnh tối đa ${limitLabel}.`);
+            return;
+        }
+
         if (item) form.transform((data) => ({ ...data, _method: 'put' }));
         form.post(item ? update.url([section, item.id]) : store.url(section), {
             preserveScroll: true,
@@ -143,15 +155,16 @@ export default function ItemEditor({
                                 type="file"
                                 required={!item && section === 'banners'}
                                 accept="image/jpeg,image/png,image/webp,image/gif"
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                    form.clearErrors('image');
                                     form.setData(
                                         'image',
                                         e.target.files?.[0] ?? null,
-                                    )
-                                }
+                                    );
+                                }}
                             />
                             <span className="text-xs font-normal text-muted-foreground">
-                                JPG, PNG, WebP hoặc GIF · Tối đa 5 MB
+                                JPG, PNG, WebP hoặc GIF · Tối đa {limitLabel}
                             </span>
                         </label>
                     )}
