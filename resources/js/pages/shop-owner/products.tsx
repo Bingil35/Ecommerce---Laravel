@@ -1,5 +1,5 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-import { Download, FileSpreadsheet, Upload } from 'lucide-react';
+import { Download, FileSpreadsheet, Package, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -19,6 +19,7 @@ type Props = {
         | 'CLOSED'
         | null;
     sellingStatusUrl: string | null;
+    inventoryUrl: string | null;
     importUrl: string | null;
     downloads: {
         templateCsv: string;
@@ -43,6 +44,7 @@ const statusMessages: Record<
 export default function Products({
     shopStatus,
     sellingStatusUrl,
+    inventoryUrl,
     importUrl,
     downloads,
 }: Props) {
@@ -86,8 +88,27 @@ export default function Products({
                 </div>
             )}
 
-            {(downloads || importUrl) && (
+            {(downloads || importUrl || inventoryUrl) && (
                 <div className="grid gap-4 lg:grid-cols-2">
+                    {inventoryUrl && (
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>Quản lý tồn kho</CardTitle>
+                                <CardDescription>
+                                    Xem tồn theo SKU, điều chỉnh và theo dõi
+                                    cảnh báo.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <Button asChild>
+                                    <Link href={inventoryUrl}>
+                                        <Package aria-hidden="true" /> Mở tồn
+                                        kho
+                                    </Link>
+                                </Button>
+                            </CardContent>
+                        </Card>
+                    )}
                     {downloads && (
                         <>
                             <Card>
