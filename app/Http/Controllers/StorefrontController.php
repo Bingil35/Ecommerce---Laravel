@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
+use stdClass;
 
 class StorefrontController extends Controller
 {
@@ -17,6 +18,7 @@ class StorefrontController extends Controller
     {
         $categories = $catalog->categories();
         $brands = CatalogSection::Brands->ordered()->where('status', 'ACTIVE')->get(['id', 'name', 'slug', 'image_url']);
+        $brandsById = $brands->keyBy('id');
         $category = $request->query('category') ?? '';
         $brand = $request->query('brand') ?? '';
         abort_unless(is_string($category) && is_string($brand), 404);
@@ -35,15 +37,14 @@ class StorefrontController extends Controller
                 $query->orWhereIn('category_id', $categories
                     ->filter(fn ($item) => ! $selected || in_array($selected->id, $item->path, true))->pluck('id'));
             })
-            ->where(function (Builder $query) use ($brands, $selectedBrand) {
-                if ($selectedBrand) {
-                    $query->where('brand_id', $selectedBrand->id);
-                } else {
-                    $query->whereNull('brand_id')->orWhereIn('brand_id', $brands->pluck('id'));
-                }
-            })
+            ->when($selectedBrand, fn (Builder $query) => $query->where('brand_id', $selectedBrand->id))
             ->orderByDesc('created_at')->orderBy('id')->paginate(24)
-            ->appends(['category' => $selected?->slug, 'brand' => $selectedBrand?->slug]);
+            ->appends(['category' => $selected?->slug, 'brand' => $selectedBrand?->slug])
+            ->through(function (stdClass $product) use ($brandsById) {
+                $product->brand_id = $brandsById->get($product->brand_id)?->id;
+
+                return $product;
+            });
 
         $tags = DB::table('product_tags as t')
             ->join('product_tag_mappings as m', 'm.product_tag_id', '=', 't.id')

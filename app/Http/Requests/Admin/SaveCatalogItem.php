@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Admin;
 
 use App\Enums\CatalogSection;
+use App\Support\UploadLimit;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -38,7 +39,7 @@ class SaveCatalogItem extends FormRequest
         if ($section !== CatalogSection::Tags) {
             $rules['image'] = [
                 $section === CatalogSection::Banners && $this->isMethod('post') ? 'required' : 'nullable',
-                File::types(['jpg', 'jpeg', 'png', 'webp', 'gif'])->max(5120),
+                File::types(['jpg', 'jpeg', 'png', 'webp', 'gif'])->max(UploadLimit::catalogKiB()),
                 'dimensions:min_width=1,min_height=1',
             ];
         }
@@ -55,7 +56,7 @@ class SaveCatalogItem extends FormRequest
             'image.required' => 'Hãy chọn ảnh cho banner.',
             'image.dimensions' => 'Tệp phải là ảnh hợp lệ.',
             'image.mimes' => 'Chỉ chấp nhận ảnh JPG, PNG, GIF hoặc WebP.',
-            'image.max' => 'Ảnh tối đa 5 MB.',
+            'image.max' => 'Ảnh tối đa :max KiB.',
         ];
     }
 }

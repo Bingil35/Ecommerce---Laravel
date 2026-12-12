@@ -43,6 +43,8 @@ function AssignmentEditor({
     const form = useForm({
         tag_ids: assignments[product.id] ?? [],
         brand_id: product.brand_id ?? '',
+        original_tag_ids: assignments[product.id] ?? [],
+        original_brand_id: product.brand_id,
     });
     return (
         <Dialog

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\ShopOwner;
 use App\Enums\ShopStatus;
 use App\Models\Shop;
 use App\Services\Catalog\CatalogImport;
+use App\Support\UploadLimit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,14 +20,14 @@ class CatalogImportController
     {
         $this->activeShop($request);
 
-        return Inertia::render('shop-owner/import-products', ['maxUploadKiB' => $this->maxUploadKiB()]);
+        return Inertia::render('shop-owner/import-products', ['maxUploadKiB' => UploadLimit::catalogKiB()]);
     }
 
     public function __invoke(Request $request, CatalogImport $import): JsonResponse|RedirectResponse
     {
         $shop = $this->activeShop($request);
 
-        $request->validate(['file' => ['required', 'file', 'max:'.$this->maxUploadKiB(), 'extensions:csv,xlsx']]);
+        $request->validate(['file' => ['required', 'file', 'max:'.UploadLimit::catalogKiB(), 'extensions:csv,xlsx']]);
         $file = $request->file('file');
         if (! $file instanceof UploadedFile || ($path = $file->getRealPath()) === false) {
             throw ValidationException::withMessages(['file' => 'Không đọc được tệp tải lên.']);
@@ -52,18 +53,5 @@ class CatalogImportController
         abort_unless($shop->status === ShopStatus::Active, 403, 'Chỉ cửa hàng đang hoạt động mới có thể nhập sản phẩm.');
 
         return $shop;
-    }
-
-    private function maxUploadKiB(): int
-    {
-        $limit = min(5 * 1024 * 1024, UploadedFile::getMaxFilesize());
-        $postMax = ini_parse_quantity((string) ini_get('post_max_size'));
-
-        // PHP limits the complete multipart request, including its headers and boundaries.
-        if ($postMax > 0) {
-            $limit = min($limit, max(0, $postMax - 64 * 1024));
-        }
-
-        return intdiv((int) $limit, 1024);
     }
 }

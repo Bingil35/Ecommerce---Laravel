@@ -16,6 +16,9 @@ class ProductLabelsController extends Controller
             'brand_id' => ['sometimes', 'nullable', 'uuid'],
             'tag_ids' => ['present', 'array', 'list'],
             'tag_ids.*' => ['required', 'uuid', 'distinct:ignore_case'],
+            'original_brand_id' => ['present', 'nullable', 'uuid'],
+            'original_tag_ids' => ['present', 'array', 'list'],
+            'original_tag_ids.*' => ['required', 'uuid', 'distinct:ignore_case'],
         ]);
 
         DB::transaction(function () use ($product, $data) {
@@ -28,15 +31,27 @@ class ProductLabelsController extends Controller
             }
 
             $products = DB::table('products')->where('id', $product)->where('status', '<>', 'ARCHIVED');
-            $products->lockForUpdate()->firstOrFail();
-            if (array_key_exists('brand_id', $data)) {
-                $products->update(['brand_id' => $data['brand_id'], 'updated_at' => now()]);
+            $current = $products->lockForUpdate()->firstOrFail();
+            $mappings = DB::table('product_tag_mappings')->where('product_id', $product);
+            // Use a current read on MySQL rather than an earlier transaction snapshot.
+            $currentTagIds = (clone $mappings)->lockForUpdate()->pluck('product_tag_id')->all();
+            $originalTagIds = $data['original_tag_ids'];
+            sort($currentTagIds, SORT_STRING);
+            sort($originalTagIds, SORT_STRING);
+
+            if ($current->brand_id !== $data['original_brand_id'] || $currentTagIds !== $originalTagIds) {
+                throw ValidationException::withMessages([
+                    'original_tag_ids' => 'Phân loại sản phẩm đã thay đổi. Hãy đóng và mở lại biểu mẫu để sửa trên dữ liệu mới nhất.',
+                ]);
             }
-            DB::table('product_tag_mappings')->where('product_id', $product)->delete();
+
+            $updates = array_intersect_key($data, ['brand_id' => null]);
+            $products->update([...$updates, 'updated_at' => now()]);
+            $mappings->delete();
             DB::table('product_tag_mappings')->insert($tags->map(
                 fn (string $tag) => ['product_id' => $product, 'product_tag_id' => $tag],
             )->all());
-        });
+        }, 3);
 
         return back();
     }

@@ -13,6 +13,7 @@ import { destroy, index, status } from '@/routes/admin/catalog';
 type Props = ProductsProps & {
     tab: Section | 'products';
     sections: Record<Section, Item[]>;
+    maxUploadKiB: number;
 };
 const tabs = { ...sections, products: 'Phân loại sản phẩm' };
 
@@ -20,10 +21,12 @@ function Items({
     section,
     rows,
     categories,
+    maxUploadKiB,
 }: {
     section: Section;
     rows: Item[];
     categories: Item[];
+    maxUploadKiB: number;
 }) {
     const [editing, setEditing] = useState<Item | null | undefined>(undefined);
     const [busy, setBusy] = useState(false);
@@ -186,6 +189,7 @@ function Items({
                     section={section}
                     item={editing}
                     categories={categories}
+                    maxUploadKiB={maxUploadKiB}
                     onClose={() => setEditing(undefined)}
                 />
             )}
@@ -233,6 +237,7 @@ export default function Catalog(props: Props) {
                     section={tab}
                     rows={content[tab]}
                     categories={content.categories}
+                    maxUploadKiB={props.maxUploadKiB}
                 />
             )}
         </main>
