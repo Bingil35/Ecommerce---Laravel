@@ -14,7 +14,7 @@ class ProductCatalog
 {
     public function owned(Shop $shop): Builder
     {
-        return DB::table('products')->where('shop_id', $shop->id);
+        return DB::table('products')->where('shop_id', $shop->id)->where('products.status', '<>', 'ARCHIVED');
     }
 
     public function visible(string $product): bool
@@ -30,13 +30,15 @@ class ProductCatalog
     public function assertReady(array $products): void
     {
         $sellable = DB::table('product_variants')->where('status', 'ACTIVE')->where('price', '>', 0)->where('sku', '<>', '');
+        $unpriced = DB::table('product_variants')->where('status', '<>', 'ARCHIVED')->where('price', '<=', 0);
         $ready = DB::table('products')->whereIn('id', $products)
             ->whereIn('category_id', $this->categories()->pluck('id'))
             ->whereIn('id', $sellable->select('product_id'))
+            ->whereNotIn('id', $unpriced->select('product_id'))
             ->where(fn (Builder $q) => $q->whereNull('brand_id')->orWhereIn('brand_id', DB::table('brands')->where('status', 'ACTIVE')->select('id')))
             ->count();
         if ($ready !== count($products)) {
-            throw ValidationException::withMessages(['status' => 'Cần danh mục hoạt động, thương hiệu hợp lệ và ít nhất một biến thể đang bật có SKU và giá bán lớn hơn 0.']);
+            throw ValidationException::withMessages(['status' => 'Cần danh mục hoạt động, thương hiệu hợp lệ, giá bán lớn hơn 0 cho mọi biến thể và ít nhất một biến thể đang bật có SKU.']);
         }
     }
 
@@ -45,7 +47,8 @@ class ProductCatalog
         return $products->leftJoin('product_media as cover', function ($join) {
             $join->on('cover.product_id', '=', 'products.id')->where('cover.is_cover', true);
         })->select('products.id', 'products.name', 'products.slug', 'products.status', 'products.revision', 'products.review_note', 'cover.id as cover_id')
-            ->selectSub(DB::table('product_variants')->whereColumn('product_id', 'products.id')->selectRaw('count(*)'), 'variant_count')
+            ->selectSub(DB::table('product_variants')->whereColumn('product_id', 'products.id')
+                ->where('status', '<>', 'ARCHIVED')->selectRaw('count(*)'), 'variant_count')
             ->orderByDesc('products.updated_at')->orderBy('products.id');
     }
 
@@ -56,7 +59,7 @@ class ProductCatalog
         $grouped = $values->groupBy('product_option_id');
         $product->options = $options->map(fn ($o) => ['name' => $o->name, 'values' => $grouped->get($o->id, collect())->pluck('value')]);
         $variants = DB::table('product_variants as v')->join('inventories as i', 'i.variant_id', '=', 'v.id')
-            ->where('v.product_id', $product->id)->orderBy('v.sku')
+            ->where('v.product_id', $product->id)->where('v.status', '<>', 'ARCHIVED')->orderBy('v.sku')
             ->get(['v.id', 'v.sku', 'v.status', 'v.price', 'v.compare_at_price', 'i.quantity as stock', 'i.reserved_quantity', 'i.sold_quantity']);
         $selections = DB::table('variant_option_values as m')
             ->join('product_option_values as v', 'v.id', '=', 'm.option_value_id')

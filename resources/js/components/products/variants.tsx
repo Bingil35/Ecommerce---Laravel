@@ -325,7 +325,7 @@ export default function Variants({
                                             className="min-w-32"
                                             required
                                             type="number"
-                                            min="0.01"
+                                            min="0"
                                             step="0.01"
                                             aria-label="Giá bán"
                                             value={v.price}

@@ -24,6 +24,7 @@ class CatalogController extends Controller
         abort_unless($tab === 'products' || CatalogSection::tryFrom($tab) !== null, 404);
         $search = mb_substr(trim($search), 0, 255);
         $products = DB::table('products as p')->join('shops as s', 's.id', '=', 'p.shop_id')
+            ->where('p.status', '<>', 'ARCHIVED')
             ->select('p.id', 'p.name', 'p.slug', 'p.brand_id', 's.shop_name')
             ->when($search !== '', fn ($query) => $query->where(function ($query) use ($search) {
                 $query->whereLike('p.name', "%$search%")->orWhereLike('p.slug', "%$search%")->orWhereLike('s.shop_name', "%$search%");

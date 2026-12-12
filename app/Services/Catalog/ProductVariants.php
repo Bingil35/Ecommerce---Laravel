@@ -19,14 +19,14 @@ class ProductVariants
      */
     public function sync(string $product, array $options, array $variants, User $actor): void
     {
-        $existing = DB::table('product_variants')->where('product_id', $product)->lockForUpdate()->get()->keyBy('id');
+        $existing = DB::table('product_variants')->where('product_id', $product)->where('status', '<>', 'ARCHIVED')
+            ->lockForUpdate()->get()->keyBy('id');
         $retained = array_filter(array_column($variants, 'id'));
         foreach ($retained as $id) {
             abort_unless($existing->has($id), 404);
         }
         $removed = $existing->except($retained)->pluck('id')->all();
-        $this->assertRemovable($removed);
-        DB::table('product_variants')->whereIn('id', $removed)->delete();
+        $this->archive($removed);
 
         // Giải phóng khóa duy nhất trong giao dịch để có thể hoán đổi SKU hoặc tổ hợp.
         foreach ($retained as $id) {
@@ -77,7 +77,22 @@ class ProductVariants
     }
 
     /** @param array<array-key,string> $ids */
-    public function assertRemovable(array $ids): void
+    public function archive(array $ids): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        $this->assertRemovable($ids);
+        DB::table('product_variants')->whereIn('id', $ids)->update([
+            'status' => 'ARCHIVED',
+            'archive_key' => DB::raw('id'),
+            'updated_at' => now(),
+        ]);
+    }
+
+    /** @param array<array-key,string> $ids */
+    private function assertRemovable(array $ids): void
     {
         $inventories = DB::table('inventories')->whereIn('variant_id', $ids)->orderBy('variant_id')->lockForUpdate()->get();
         foreach ($inventories as $row) {

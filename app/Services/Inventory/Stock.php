@@ -18,7 +18,8 @@ class Stock
     public function adjust(Shop $shop, string $variant, User $actor, int $delta, string $reason, array $settings): void
     {
         $query = DB::table('inventories')->where('variant_id', $variant)
-            ->whereIn('variant_id', $this->variants($shop)->select('product_variants.id'));
+            ->whereIn('variant_id', $this->variants($shop)->where('product_variants.status', '<>', 'ARCHIVED')
+                ->select('product_variants.id'));
 
         $this->change($query, $actor, $delta, 0, 'adjustment', $reason, $settings);
     }
@@ -34,7 +35,9 @@ class Stock
         }
 
         $this->change(
-            DB::table('inventories')->where('variant_id', $variant),
+            DB::table('inventories')->where('variant_id', $variant)
+                ->whereIn('variant_id', DB::table('product_variants')->where('id', $variant)
+                    ->where('status', '<>', 'ARCHIVED')->select('id')),
             $buyer,
             0,
             $quantity,

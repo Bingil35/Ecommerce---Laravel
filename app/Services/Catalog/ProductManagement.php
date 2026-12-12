@@ -81,9 +81,18 @@ class ProductManagement
             $rows = (clone $products)->orderBy('id')->lockForUpdate()->get();
             abort_unless($rows->count() === count($ids), 404);
             if ($action === 'DELETE') {
-                $this->variants->assertRemovable(DB::table('product_variants')->whereIn('product_id', $ids)->pluck('id')->all());
-                $paths = DB::table('product_media')->whereIn('product_id', $ids)->pluck('path')->all();
-                $products->delete();
+                $this->variants->archive(DB::table('product_variants')->whereIn('product_id', $ids)
+                    ->where('status', '<>', 'ARCHIVED')->pluck('id')->all());
+                $media = DB::table('product_media')->whereIn('product_id', $ids);
+                $paths = $media->pluck('path')->all();
+                $media->delete();
+                DB::table('product_options')->whereIn('product_id', $ids)->delete();
+                DB::table('product_tag_mappings')->whereIn('product_id', $ids)->delete();
+                $products->update([
+                    'status' => 'ARCHIVED', 'archive_key' => DB::raw('id'),
+                    'category_id' => null, 'brand_id' => null,
+                    'updated_at' => now(), 'revision' => DB::raw('revision + 1'),
+                ]);
 
                 return $paths;
             }
@@ -112,7 +121,7 @@ class ProductManagement
     public function review(string $id, int $revision, string $decision, ?string $note, User $admin): void
     {
         DB::transaction(function () use ($id, $revision, $decision, $note, $admin) {
-            $product = DB::table('products')->where('id', $id);
+            $product = DB::table('products')->where('id', $id)->where('status', '<>', 'ARCHIVED');
             $current = $product->lockForUpdate()->firstOrFail();
             abort_if($admin->shop?->id === $current->shop_id, 403);
             $this->checkRevision($current->revision, $revision);

@@ -26,7 +26,7 @@ Route::prefix('products')->name('products.')->group(function () {
                 $query->where(function ($query) use ($search) {
                     $query->whereLike('products.name', "%$search%")->orWhereLike('products.slug', "%$search%")
                         ->orWhereExists(fn ($variants) => $variants->from('product_variants')
-                            ->whereColumn('product_id', 'products.id')->whereLike('sku', "%$search%"));
+                            ->whereColumn('product_id', 'products.id')->where('status', '<>', 'ARCHIVED')->whereLike('sku', "%$search%"));
                 });
             }
             $products = $catalog->summary($query)->paginate(20)->withQueryString();

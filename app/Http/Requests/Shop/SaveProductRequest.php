@@ -31,7 +31,7 @@ class SaveProductRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        $money = ['numeric', 'gt:0', 'regex:/\A[0-9]{1,12}(?:\.[0-9]{1,2})?\z/'];
+        $money = ['numeric', 'regex:/\A[0-9]{1,12}(?:\.[0-9]{1,2})?\z/'];
 
         return [
             'name' => ['required', 'string', 'max:255', 'regex:/\S/u'],
@@ -49,7 +49,7 @@ class SaveProductRequest extends FormRequest
             'variants.*' => ['array:id,sku,price,compare_at_price,values,status,stock'],
             'variants.*.id' => ['nullable', 'uuid', 'distinct:ignore_case'],
             'variants.*.sku' => ['required', 'string', 'max:255', 'regex:/\A[A-Za-z0-9][A-Za-z0-9_-]*\z/', 'distinct:ignore_case'],
-            'variants.*.price' => ['required', ...$money],
+            'variants.*.price' => ['required', ...$money, ...($this->input('status') === 'DRAFT' ? [] : ['gt:0'])],
             'variants.*.compare_at_price' => ['nullable', ...$money, 'gt:variants.*.price'],
             'variants.*.values' => ['present', 'array', 'list', 'max:10'],
             'variants.*.values.*' => ['required', 'string', 'max:80'],
@@ -72,7 +72,8 @@ class SaveProductRequest extends FormRequest
             'variants.required' => 'Cần ít nhất một biến thể.',
             'variants.*.sku.distinct' => 'SKU không được trùng trong cùng sản phẩm.',
             'variants.*.sku.regex' => 'SKU chỉ dùng chữ không dấu, số, dấu gạch ngang và gạch dưới.',
-            'variants.*.price.*' => 'Giá bán phải lớn hơn 0 và có tối đa 2 chữ số thập phân.',
+            'variants.*.price.regex' => 'Giá bán không được âm và có tối đa 2 chữ số thập phân.',
+            'variants.*.price.gt' => 'Giá bán phải lớn hơn 0 khi gửi duyệt.',
             'variants.*.compare_at_price.*' => 'Giá so sánh phải lớn hơn giá bán và có tối đa 2 chữ số thập phân.',
             'slug.regex' => 'Đường dẫn chỉ dùng chữ thường không dấu, số và dấu gạch ngang.',
             'uploads.*.mimes' => 'Chỉ hỗ trợ ảnh JPG, PNG, WebP, GIF và video MP4, WebM.',

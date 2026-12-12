@@ -27,7 +27,7 @@ class ProductLabelsController extends Controller
                 throw ValidationException::withMessages(['tag_ids' => 'Có nhãn không còn tồn tại. Hãy tải lại trang.']);
             }
 
-            $products = DB::table('products')->where('id', $product);
+            $products = DB::table('products')->where('id', $product)->where('status', '<>', 'ARCHIVED');
             $products->lockForUpdate()->firstOrFail();
             if (array_key_exists('brand_id', $data)) {
                 $products->update(['brand_id' => $data['brand_id'], 'updated_at' => now()]);

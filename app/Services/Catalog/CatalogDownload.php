@@ -36,6 +36,7 @@ class CatalogDownload
         $products = DB::table('products as p')
             ->leftJoin('categories as c', 'c.id', '=', 'p.category_id')
             ->where('p.shop_id', $shop->id)
+            ->where('p.status', '<>', 'ARCHIVED')
             ->select('p.id', 'p.slug', 'p.name', 'p.description', 'c.slug as category')
             ->lazyById(100, 'p.id', 'id')
             ->chunk(100);
@@ -44,6 +45,7 @@ class CatalogDownload
             $variants = DB::table('product_variants as v')
                 ->leftJoin('inventories as i', 'i.variant_id', '=', 'v.id')
                 ->whereIn('v.product_id', $batch->pluck('id'))
+                ->where('v.status', '<>', 'ARCHIVED')
                 ->orderBy('v.sku')
                 ->get(['v.id', 'v.product_id', 'v.sku', 'v.price', 'i.quantity']);
             $options = DB::table('variant_option_values as vv')

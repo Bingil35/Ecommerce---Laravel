@@ -4,6 +4,7 @@ namespace Tests\Feature\Catalog;
 
 use App\Models\Shop;
 use App\Models\User;
+use App\Services\Catalog\CatalogSheet;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -67,7 +68,7 @@ class ProductManagementTest extends TestCase
     {
         $this->post(self::ROOT, [...$this->data($slug), 'status' => $status])->assertSessionHasNoErrors()->assertRedirect(self::ROOT);
 
-        return DB::table('products')->where('slug', $slug)->sole()->id;
+        return DB::table('products')->where('slug', $slug)->where('status', $status)->sole()->id;
     }
 
     private function edit(string $id): array
@@ -109,17 +110,35 @@ class ProductManagementTest extends TestCase
         $data['variants'][0]['price'] = '130';
         $data['variants'][0]['sku'] = 'New';
         $data['variants'][0]['values'] = ['Xanh', 'M'];
-        array_pop($data['variants']);
+        $removed = array_pop($data['variants'])['id'];
         $this->put("$root/$id", $data)->assertRedirect(self::ROOT)->assertSessionHasNoErrors();
         $this->assertDatabaseHas('products', ['id' => $id, 'status' => 'PENDING']);
         $this->assertDatabaseHas('product_variants', ['id' => $variant, 'price' => 130, 'sku' => 'New']);
         $this->assertDatabaseHas('inventories', ['variant_id' => $variant, 'quantity' => 7]);
-        $this->assertDatabaseCount('product_variants', 1);
+        $this->assertDatabaseHas('product_variants', ['id' => $removed, 'sku' => 'DM', 'status' => 'ARCHIVED']);
+        $this->get("$root?search=DM")->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
+        $this->get("$root/$id")->assertInertia(fn (Assert $page) => $page->has('product.variants', 1));
+        $history = "$root/inventory/$removed/history";
+        $this->getJson($history)->assertOk()->assertJsonPath('data.0.quantity_after', 2);
+        $this->patchJson("$root/inventory/$removed", ['delta' => 1, 'reason' => 'Adjustment'])->assertNotFound();
+        $this->actingAs($this->seller())->getJson($history)->assertNotFound();
+        $this->actingAs($this->owner);
+
+        // An archived SKU and combination can be used by a new variant without replacing history.
+        $data['revision'] = DB::table('products')->where('id', $id)->value('revision');
+        $data['variants'][] = $this->data()['variants'][1];
+        $this->put("$root/$id", $data)->assertSessionHasNoErrors();
+        $this->assertSame(2, DB::table('product_variants')->where('product_id', $id)->where('sku', 'DM')->count());
         $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
         $this->delete("$root/$id")->assertRedirect()->assertSessionHasNoErrors();
-        foreach (['products', 'product_options', 'product_option_values', 'variant_option_values', 'product_variants', 'inventories'] as $table) {
+        foreach (['product_options', 'product_option_values', 'variant_option_values'] as $table) {
             $this->assertDatabaseCount($table, 0);
         }
+        $this->assertDatabaseHas('products', ['id' => $id, 'status' => 'ARCHIVED']);
+        $this->get("$root/$id")->assertNotFound();
+        $this->assertDatabaseCount('inventory_movements', 3);
+        $this->getJson("$root/inventory/$variant/history")->assertOk()->assertJsonPath('data.0.quantity_after', 7);
+        $this->create('ao-xanh', 'DRAFT');
     }
 
     public function test_stale_edits_and_stale_approval_fail_and_rejection_cannot_be_bypassed(): void
@@ -156,7 +175,7 @@ class ProductManagementTest extends TestCase
         $this->assertSame(2, DB::table('products')->where('status', 'PENDING')->count());
         $this->patchJson("$root/bulk", ['action' => 'ACTIVE', 'ids' => [$a, $b]])->assertUnprocessable();
         $this->patch("$root/bulk", ['action' => 'DELETE', 'ids' => [$a, $b]])->assertSessionHasNoErrors();
-        $this->assertDatabaseCount('products', 1);
+        $this->assertSame(2, DB::table('products')->where('status', 'ARCHIVED')->count());
         $this->assertDatabaseHas('products', ['id' => $foreign, 'status' => 'DRAFT']);
         $this->shop->update(['status' => 'PAUSED']);
         $this->post($root, $this->data())->assertForbidden();
@@ -195,6 +214,36 @@ class ProductManagementTest extends TestCase
         DB::table('inventories')->where('variant_id', $held)->update(['reserved_quantity' => 0, 'sold_quantity' => 1]);
         $this->deleteJson(self::ROOT."/$id")->assertJsonValidationErrors('variants');
         $this->assertDatabaseCount('product_variants', 4);
+    }
+
+    public function test_imported_zero_price_draft_can_be_edited_but_cannot_be_submitted_or_activated(): void
+    {
+        $csv = implode(',', CatalogSheet::HEADERS)."\n".<<<'CSV'
+            ao-xanh,Shirt,ao,,XS,0,0,"{""Mau"":""Blue""}"
+            ao-xanh,Shirt,ao,,DM,120,0,"{""Mau"":""Red""}"
+            CSV;
+        $file = UploadedFile::fake()->createWithContent('products.csv', $csv);
+        $this->postJson(route('shop-owner.products.import.store'), ['file' => $file])->assertCreated();
+        $product = DB::table('products')->sole();
+        $root = self::ROOT."/$product->id";
+        $variants = DB::table('product_variants')->orderBy('price')->get()
+            ->map(fn ($variant) => [
+                'id' => $variant->id, 'sku' => $variant->sku, 'price' => (string) $variant->price,
+                'status' => 'ACTIVE', 'values' => [$variant->sku === 'XS' ? 'Blue' : 'Red'],
+            ])->all();
+        $data = [
+            'name' => $product->name, 'slug' => $product->slug, 'category_id' => $this->category,
+            'description' => 'Updated draft', 'status' => 'DRAFT', 'revision' => $product->revision,
+            'options' => [['name' => 'Mau', 'values' => ['Blue', 'Red']]], 'variants' => $variants, 'media' => [],
+        ];
+        $this->put($root, $data)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'description' => 'Updated draft']);
+        $this->assertDatabaseHas('product_variants', ['id' => $variants[0]['id'], 'price' => 0]);
+        $this->putJson($root, [...$data, 'revision' => $product->revision + 1, 'status' => 'PENDING'])
+            ->assertJsonValidationErrors('variants.0.price');
+        $this->patchJson("$root/status", ['status' => 'PENDING'])->assertJsonValidationErrors('status');
+        DB::table('products')->where('id', $product->id)->update(['status' => 'INACTIVE']);
+        $this->patchJson("$root/status", ['status' => 'ACTIVE'])->assertJsonValidationErrors('status');
     }
 
     public function test_private_media_order_cover_removal_and_file_cleanup(): void
@@ -244,6 +293,34 @@ class ProductManagementTest extends TestCase
             ->assertJsonValidationErrors('media');
         $this->assertDatabaseHas('products', ['id' => $product->id, 'revision' => 1]);
         Storage::disk('local')->assertExists($media->path);
+    }
+
+    public function test_private_video_supports_byte_ranges_without_bypassing_authorization(): void
+    {
+        $id = $this->create(status: 'DRAFT');
+        $media = (string) Str::uuid();
+        $path = "products/$id/clip.mp4";
+        Storage::disk('local')->put($path, '0123456789');
+        DB::table('product_media')->insert([
+            'id' => $media, 'product_id' => $id, 'path' => $path, 'type' => 'video', 'sort_order' => 0,
+        ]);
+        $url = "/product-media/$media";
+
+        $this->get($url)->assertOk()->assertHeader('Accept-Ranges', 'bytes')->assertHeader('Content-Length', '10');
+        $this->head($url, ['Range' => 'bytes=2-4'])->assertOk()->assertHeader('Content-Length', '10');
+        $this->actingAs($this->admin);
+        $partial = $this->get($url, ['Range' => 'bytes=2-4'])
+            ->assertStatus(206)->assertHeader('Content-Range', 'bytes 2-4/10')->assertHeader('Content-Length', '3')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertTrue($partial->headers->hasCacheControlDirective('private'));
+        $this->assertTrue($partial->headers->hasCacheControlDirective('no-store'));
+        ob_start();
+        $partial->baseResponse->sendContent();
+        $this->assertSame('234', ob_get_clean());
+        $this->get($url, ['Range' => 'bytes=7-'])->assertStatus(206)->assertHeader('Content-Range', 'bytes 7-9/10');
+        $this->get($url, ['Range' => 'bytes=-2'])->assertStatus(206)->assertHeader('Content-Range', 'bytes 8-9/10');
+        $this->get($url, ['Range' => 'bytes=10-12'])->assertStatus(416)->assertHeader('Content-Range', 'bytes */10');
+        $this->actingAs($this->seller())->get($url, ['Range' => 'bytes=2-4'])->assertNotFound();
     }
 
     public function test_invalid_upload_or_cover_never_leaves_files(): void
