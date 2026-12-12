@@ -22,6 +22,7 @@ export type InventoryItem = {
     available_quantity: number;
     low_stock_threshold: number | null;
     low_stock: 0 | 1;
+    archived: 0 | 1;
 };
 
 type Fields = {

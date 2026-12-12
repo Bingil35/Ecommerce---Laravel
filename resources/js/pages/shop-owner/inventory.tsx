@@ -99,6 +99,11 @@ export default function Inventory({
                                         <div className="text-muted-foreground">
                                             {item.sku}
                                         </div>
+                                        {Boolean(item.archived) && (
+                                            <Badge variant="secondary">
+                                                Đã lưu trữ
+                                            </Badge>
+                                        )}
                                     </td>
                                     <td className="tabular-nums">
                                         {item.quantity}
@@ -108,27 +113,33 @@ export default function Inventory({
                                     </td>
                                     <td className="font-semibold tabular-nums">
                                         <div>{item.available_quantity}</div>
-                                        {Boolean(item.low_stock) && (
-                                            <Badge variant="destructive">
-                                                Tồn thấp
-                                            </Badge>
-                                        )}
+                                        {!item.archived &&
+                                            Boolean(item.low_stock) && (
+                                                <Badge variant="destructive">
+                                                    Tồn thấp
+                                                </Badge>
+                                            )}
                                     </td>
                                     <td className="tabular-nums">
                                         {item.low_stock_threshold ?? 'Tắt'}
                                     </td>
                                     <td>
                                         <div className="flex flex-wrap gap-2">
-                                            <Button
-                                                id={'adjust-' + item.variant_id}
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() =>
-                                                    setSelected(item)
-                                                }
-                                            >
-                                                Cập nhật
-                                            </Button>
+                                            {!item.archived && (
+                                                <Button
+                                                    id={
+                                                        'adjust-' +
+                                                        item.variant_id
+                                                    }
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() =>
+                                                        setSelected(item)
+                                                    }
+                                                >
+                                                    Cập nhật
+                                                </Button>
+                                            )}
                                             <Button
                                                 asChild
                                                 variant="ghost"

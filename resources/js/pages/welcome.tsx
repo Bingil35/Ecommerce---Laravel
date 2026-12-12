@@ -11,7 +11,7 @@ import type { InventoryPage } from '@/components/inventory/pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { dashboard, home, login, register } from '@/routes';
+import { dashboard, home, login, register, productMedia } from '@/routes';
 import { index as catalog } from '@/routes/admin/catalog';
 
 type Banner = { id: string; name: string; image_url: string };
@@ -33,6 +33,8 @@ type Props = {
     brands: Option[];
     products: InventoryPage<Product>;
     tags: Record<string, string[]>;
+    covers: Record<string, string>;
+    prices: Record<string, { price: string; compare_at_price: string | null }>;
     filters: { category: string; brand: string };
 };
 
@@ -157,6 +159,8 @@ export default function Welcome({
     brands,
     products,
     tags,
+    covers,
+    prices,
     filters,
 }: Props) {
     const { auth, name } = usePage().props;
@@ -244,6 +248,16 @@ export default function Welcome({
                                         key={product.id}
                                         className="space-y-3 rounded-xl border p-5 wrap-anywhere shadow-xs"
                                     >
+                                        {covers[product.id] && (
+                                            <img
+                                                loading="lazy"
+                                                className="aspect-square w-full rounded-lg object-contain"
+                                                src={productMedia.url(
+                                                    covers[product.id],
+                                                )}
+                                                alt={product.name}
+                                            />
+                                        )}
                                         <p className="text-sm text-muted-foreground">
                                             {[
                                                 brands.find(
@@ -263,6 +277,26 @@ export default function Welcome({
                                         <h2 className="font-semibold">
                                             {product.name}
                                         </h2>
+                                        {prices[product.id] && (
+                                            <p className="text-sm font-semibold">
+                                                {Number(
+                                                    prices[product.id].price,
+                                                ).toLocaleString('vi-VN')}{' '}
+                                                ₫
+                                                {prices[product.id]
+                                                    .compare_at_price && (
+                                                    <del className="ml-2 font-normal text-muted-foreground">
+                                                        {Number(
+                                                            prices[product.id]
+                                                                .compare_at_price,
+                                                        ).toLocaleString(
+                                                            'vi-VN',
+                                                        )}{' '}
+                                                        ₫
+                                                    </del>
+                                                )}
+                                            </p>
+                                        )}
                                         <div className="flex flex-wrap gap-1">
                                             {tags[product.id]?.map((tag) => (
                                                 <Badge

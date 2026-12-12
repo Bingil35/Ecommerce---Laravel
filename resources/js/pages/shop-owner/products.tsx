@@ -1,5 +1,8 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { Download, FileSpreadsheet, Package, Upload } from 'lucide-react';
+import ProductList from '@/components/products/product-list';
+import type { ProductPage } from '@/components/products/product-list';
+import { useFlashToast } from '@/hooks/use-flash-toast';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -10,6 +13,8 @@ import {
 } from '@/components/ui/card';
 
 type Props = {
+    products: ProductPage | null;
+    search: string;
     shopStatus:
         | 'PENDING'
         | 'ACTIVE'
@@ -42,12 +47,15 @@ const statusMessages: Record<
 };
 
 export default function Products({
+    products,
+    search,
     shopStatus,
     sellingStatusUrl,
     inventoryUrl,
     importUrl,
     downloads,
 }: Props) {
+    useFlashToast();
     const pauseForm = useForm({});
     const isPaused = shopStatus === 'PAUSED';
     const statusMessage =
@@ -61,7 +69,7 @@ export default function Products({
             <header>
                 <h1 className="text-2xl font-semibold">Danh mục sản phẩm</h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                    Nhập và tải xuống dữ liệu sản phẩm của cửa hàng.
+                    Quản lý sản phẩm, biến thể, hình ảnh và trạng thái bán.
                 </p>
             </header>
 
@@ -88,6 +96,7 @@ export default function Products({
                 </div>
             )}
 
+            {products && <ProductList products={products} search={search} />}
             {(downloads || importUrl || inventoryUrl) && (
                 <div className="grid gap-4 lg:grid-cols-2">
                     {inventoryUrl && (

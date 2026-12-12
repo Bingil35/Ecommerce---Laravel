@@ -40,7 +40,8 @@ class CatalogImport
                 ->whereIn('slug', array_filter(array_column($products, 'category'), fn ($slug) => $slug !== ''))
                 ->sharedLock()
                 ->pluck('id', 'slug');
-            $existing = DB::table('products')->whereIn('slug', array_column($products, 'slug'))->pluck('slug')->flip();
+            $existing = DB::table('products')->where('status', '<>', 'ARCHIVED')
+                ->whereIn('slug', array_column($products, 'slug'))->pluck('slug')->flip();
             $errors = [];
 
             foreach ($products as $product) {

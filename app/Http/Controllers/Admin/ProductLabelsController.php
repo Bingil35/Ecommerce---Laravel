@@ -30,7 +30,7 @@ class ProductLabelsController extends Controller
                 throw ValidationException::withMessages(['tag_ids' => 'Có nhãn không còn tồn tại. Hãy tải lại trang.']);
             }
 
-            $products = DB::table('products')->where('id', $product);
+            $products = DB::table('products')->where('id', $product)->where('status', '<>', 'ARCHIVED');
             $current = $products->lockForUpdate()->firstOrFail();
             $mappings = DB::table('product_tag_mappings')->where('product_id', $product);
             // Use a current read on MySQL rather than an earlier transaction snapshot.
