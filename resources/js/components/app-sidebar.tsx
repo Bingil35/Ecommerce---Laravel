@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { BookOpen, FolderGit2, LayoutGrid, Package } from 'lucide-react';
+import { BookOpen, FolderGit2, LayoutGrid, Package, Store } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
@@ -14,6 +14,7 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
+import { index as catalog } from '@/routes/admin/catalog';
 import { index as products } from '@/routes/shop-owner/products';
 import type { NavItem } from '@/types';
 
@@ -45,7 +46,10 @@ export function AppSidebar() {
               ...mainNavItems,
               { title: 'Danh mục sản phẩm', href: products(), icon: Package },
           ]
-        : mainNavItems;
+        : [...mainNavItems];
+    if (auth.roles.includes('ADMIN')) {
+        items.push({ title: 'Quản lý nội dung', href: catalog(), icon: Store });
+    }
 
     return (
         <Sidebar collapsible="icon" variant="inset">
