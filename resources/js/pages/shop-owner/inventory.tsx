@@ -137,6 +137,22 @@ export default function Inventory({
                                                 <Link
                                                     href={history(
                                                         item.variant_id,
+                                                        {
+                                                            query: {
+                                                                ...(lowStock
+                                                                    ? {
+                                                                          low_stock: 1,
+                                                                      }
+                                                                    : {}),
+                                                                ...(inventory.current_page >
+                                                                1
+                                                                    ? {
+                                                                          inventory_page:
+                                                                              inventory.current_page,
+                                                                      }
+                                                                    : {}),
+                                                            },
+                                                        },
                                                     )}
                                                 >
                                                     Lịch sử

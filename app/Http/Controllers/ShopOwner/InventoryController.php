@@ -17,7 +17,7 @@ use Inertia\Response;
 
 class InventoryController
 {
-    public function index(Request $request, Stock $stock): JsonResponse|Response
+    public function index(Request $request, Stock $stock): JsonResponse|RedirectResponse|Response
     {
         $filters = $request->validate(['low_stock' => ['sometimes', 'boolean']]);
         $lowStock = (bool) ($filters['low_stock'] ?? false);
@@ -31,9 +31,15 @@ class InventoryController
             ->paginate(25)
             ->appends($lowStock ? ['low_stock' => 1] : []);
 
-        return $request->expectsJson()
-            ? response()->json($inventory)
-            : Inertia::render('shop-owner/inventory', ['inventory' => $inventory, 'lowStock' => $lowStock]);
+        if ($request->expectsJson()) {
+            return response()->json($inventory);
+        }
+
+        if ($inventory->currentPage() > $inventory->lastPage()) {
+            return redirect()->to($inventory->url($inventory->lastPage()));
+        }
+
+        return Inertia::render('shop-owner/inventory', ['inventory' => $inventory, 'lowStock' => $lowStock]);
     }
 
     public function update(Request $request, string $variant, Stock $stock): JsonResponse|RedirectResponse
@@ -69,10 +75,13 @@ class InventoryController
     public function history(Request $request, string $variant, Stock $stock): JsonResponse|Response
     {
         $item = $this->inventory($this->shop($request), $stock)->where('product_variants.id', $variant)->firstOrFail();
+        $listPage = $request->integer('inventory_page', 1);
+        $lowStock = $request->boolean('low_stock');
         $movements = DB::table('inventory_movements')
             ->where('variant_id', $item->variant_id)
             ->orderByDesc('id')
             ->paginate(25)
+            ->appends(($listPage > 1 ? ['inventory_page' => $listPage] : []) + ($lowStock ? ['low_stock' => 1] : []))
             ->through(function (\stdClass $movement): \stdClass {
                 $movement->created_at = Carbon::parse($movement->created_at)->toIso8601String();
 
@@ -81,7 +90,12 @@ class InventoryController
 
         return $request->expectsJson()
             ? response()->json($movements)
-            : Inertia::render('shop-owner/inventory-history', ['variant' => $item, 'movements' => $movements]);
+            : Inertia::render('shop-owner/inventory-history', [
+                'variant' => $item,
+                'movements' => $movements,
+                'inventoryUrl' => route('shop-owner.products.inventory.index',
+                    ($lowStock ? ['low_stock' => 1] : []) + ($listPage > 1 ? ['page' => $listPage] : [])),
+            ]);
     }
 
     private function inventory(Shop $shop, Stock $stock): Builder

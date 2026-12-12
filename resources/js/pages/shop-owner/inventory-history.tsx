@@ -4,7 +4,6 @@ import type { InventoryItem } from '@/components/inventory/adjust-stock';
 import InventoryPagination from '@/components/inventory/pagination';
 import type { InventoryPage } from '@/components/inventory/pagination';
 import { Button } from '@/components/ui/button';
-import { index } from '@/routes/shop-owner/products/inventory';
 
 type Movement = {
     id: number;
@@ -34,15 +33,17 @@ const dateFormat = new Intl.DateTimeFormat('vi-VN', {
 export default function InventoryHistory({
     variant,
     movements,
+    inventoryUrl,
 }: {
     variant: InventoryItem;
     movements: InventoryPage<Movement>;
+    inventoryUrl: string;
 }) {
     return (
         <main className="flex flex-col items-start gap-5 p-4 md:p-6">
             <Head title="Lịch sử tồn kho" />
             <Button asChild variant="ghost">
-                <Link href={index()}>
+                <Link href={inventoryUrl}>
                     <ArrowLeft aria-hidden="true" /> Quản lý tồn kho
                 </Link>
             </Button>

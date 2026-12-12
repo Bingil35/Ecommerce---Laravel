@@ -150,7 +150,47 @@ class InventoryTest extends TestCase
         ], ['X-Inertia' => 'true', 'Accept' => 'text/html'])->assertStatus(303)->assertRedirect($index);
         $this->get(route('shop-owner.products.inventory.history', $variant))
             ->assertInertia(fn (Assert $page) => $page->component('shop-owner/inventory-history')
-                ->where('variant.variant_id', $variant)->where('movements.data.0.quantity_after', 3));
+                ->where('variant.variant_id', $variant)->where('movements.data.0.quantity_after', 3)
+                ->where('inventoryUrl', $index));
+    }
+
+    public function test_low_stock_list_returns_to_last_valid_page_after_adjustment(): void
+    {
+        [$owner, $shop] = $this->owner();
+        for ($i = 0; $i < 26; $i++) {
+            $this->variant($shop, $owner, 1);
+        }
+        DB::table('inventories')->update(['low_stock_threshold' => 1]);
+
+        $lastPage = route('shop-owner.products.inventory.index', ['low_stock' => 1, 'page' => 2]);
+        $firstPage = route('shop-owner.products.inventory.index', ['low_stock' => 1, 'page' => 1]);
+        $variant = $this->actingAs($owner)->getJson($lastPage)->assertOk()->assertJsonCount(1, 'data')->json('data.0.variant_id');
+
+        $this->patchJson(route('shop-owner.products.inventory.update', $variant), ['delta' => 1, 'reason' => 'Nhập hàng'])
+            ->assertOk();
+
+        $this->get($lastPage)->assertRedirect($firstPage);
+        $this->withoutVite()->get($firstPage)->assertInertia(fn (Assert $page) => $page
+            ->where('lowStock', true)->where('inventory.current_page', 1)->has('inventory.data', 25));
+    }
+
+    public function test_inventory_history_pagination_retains_list_context(): void
+    {
+        [$owner, $shop] = $this->owner();
+        $variant = $this->variant($shop, $owner, 1);
+        $stock = app(Stock::class);
+        for ($i = 0; $i < 25; $i++) {
+            $stock->adjust($shop, $variant, $owner, 1, 'Nhập hàng', []);
+        }
+
+        $query = ['variant' => $variant, 'inventory_page' => 2, 'low_stock' => 1];
+        $history = route('shop-owner.products.inventory.history', $query);
+        $next = route('shop-owner.products.inventory.history', $query + ['page' => 2]);
+        $back = route('shop-owner.products.inventory.index', ['low_stock' => 1, 'page' => 2]);
+        $this->withoutVite()->actingAs($owner)->get($history)->assertInertia(fn (Assert $page) => $page
+            ->where('inventoryUrl', $back)->where('movements.next_page_url', $next));
+        $this->get($next)->assertInertia(fn (Assert $page) => $page
+            ->where('inventoryUrl', $back)->where('movements.current_page', 2));
     }
 
     /** @return array{User, Shop} */
