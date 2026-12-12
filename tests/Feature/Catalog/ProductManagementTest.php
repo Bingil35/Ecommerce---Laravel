@@ -1,0 +1,258 @@
+<?php
+
+namespace Tests\Feature\Catalog;
+
+use App\Models\Shop;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\Feature\Shops\Concerns\CreatesImageUploads;
+use Tests\TestCase;
+
+class ProductManagementTest extends TestCase
+{
+    use CreatesImageUploads, RefreshDatabase;
+
+    private const ROOT = '/shop-owner/products';
+
+    private User $owner;
+
+    private User $admin;
+
+    private Shop $shop;
+
+    private string $category;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        Storage::fake('local');
+        $this->category = (string) Str::uuid();
+        DB::table('categories')->insert(['id' => $this->category, 'slug' => 'ao', 'name' => 'Áo']);
+        $this->admin = User::factory()->create();
+        $this->admin->assignRole('ADMIN');
+        $this->owner = $this->seller();
+        $this->shop = $this->owner->shop;
+        $this->actingAs($this->owner);
+    }
+
+    private function seller(): User
+    {
+        $user = User::factory()->create();
+        $user->assignRole('SHOP_OWNER');
+        Shop::factory()->active()->create(['owner_user_id' => $user->id]);
+
+        return $user;
+    }
+
+    private function data(string $slug = 'ao-xanh'): array
+    {
+        return [
+            'name' => 'Áo xanh', 'slug' => $slug, 'category_id' => $this->category, 'status' => 'PENDING',
+            'options' => [['name' => 'Màu', 'values' => ['Xanh', 'Đỏ']], ['name' => 'Cỡ', 'values' => ['S', 'M']]],
+            'variants' => [
+                ['sku' => 'XS', 'values' => ['Xanh', 'S'], 'price' => '123.45', 'compare_at_price' => '150.00', 'stock' => 7, 'status' => 'ACTIVE'],
+                ['sku' => 'DM', 'values' => ['Đỏ', 'M'], 'price' => '120', 'stock' => 2, 'status' => 'INACTIVE'],
+            ],
+            'media' => [],
+        ];
+    }
+
+    private function create(string $slug = 'ao-xanh', string $status = 'PENDING'): string
+    {
+        $this->post(self::ROOT, [...$this->data($slug), 'status' => $status])->assertSessionHasNoErrors()->assertRedirect(self::ROOT);
+
+        return DB::table('products')->where('slug', $slug)->sole()->id;
+    }
+
+    private function edit(string $id): array
+    {
+        $data = $this->data();
+        $data['revision'] = DB::table('products')->where('id', $id)->value('revision');
+        foreach ($data['variants'] as &$v) {
+            $v['id'] = DB::table('product_variants')->where('product_id', $id)->where('sku', $v['sku'])->value('id');
+            unset($v['stock']);
+        }
+
+        return $data;
+    }
+
+    public function test_create_read_approve_toggle_edit_and_delete(): void
+    {
+        $root = self::ROOT;
+        $this->get("$root/create")->assertInertia(fn (Assert $page) => $page->component('shop-owner/product-editor')->where('product', null));
+        $id = $this->create();
+        $this->get("$root?search=XS")->assertInertia(fn (Assert $page) => $page->where('products.data.0.variant_count', 2));
+        $this->get("$root/$id")->assertInertia(fn (Assert $page) => $page->where('product.status', 'PENDING')
+            ->where('product.variants.1.values', ['Xanh', 'S'])->where('product.variants.1.stock', 7)
+            ->where('product.options.0.values', ['Xanh', 'Đỏ']));
+        $this->assertDatabaseCount('inventory_movements', 2);
+        $this->patchJson("$root/$id/status", ['status' => 'ACTIVE'])->assertUnprocessable();
+        $this->patchJson("/admin/product-reviews/$id", ['status' => 'ACTIVE', 'revision' => 1])->assertForbidden();
+        $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
+        $this->actingAs($this->admin)->get('/admin/product-reviews')->assertInertia(fn (Assert $page) => $page->where('products.data.0.id', $id));
+        $this->get("/admin/product-reviews/$id")->assertInertia(fn (Assert $page) => $page->where('review', true));
+        $this->patch("/admin/product-reviews/$id", ['status' => 'ACTIVE', 'revision' => 1])->assertSessionHasNoErrors();
+        $this->get('/')->assertInertia(fn (Assert $page) => $page->where('products.data.0.id', $id)->where("prices.$id.price", 123.45));
+        $this->actingAs($this->owner);
+        foreach (['INACTIVE', 'ACTIVE'] as $target) {
+            $this->patch("$root/$id/status", ['status' => $target])->assertSessionHasNoErrors();
+            $this->assertDatabaseHas('products', ['id' => $id, 'status' => $target]);
+        }
+        $data = $this->edit($id);
+        $variant = $data['variants'][0]['id'];
+        $data['variants'][0]['price'] = '130';
+        $data['variants'][0]['sku'] = 'New';
+        $data['variants'][0]['values'] = ['Xanh', 'M'];
+        array_pop($data['variants']);
+        $this->put("$root/$id", $data)->assertRedirect(self::ROOT)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('products', ['id' => $id, 'status' => 'PENDING']);
+        $this->assertDatabaseHas('product_variants', ['id' => $variant, 'price' => 130, 'sku' => 'New']);
+        $this->assertDatabaseHas('inventories', ['variant_id' => $variant, 'quantity' => 7]);
+        $this->assertDatabaseCount('product_variants', 1);
+        $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
+        $this->delete("$root/$id")->assertRedirect()->assertSessionHasNoErrors();
+        foreach (['products', 'product_options', 'product_option_values', 'variant_option_values', 'product_variants', 'inventories'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
+    }
+
+    public function test_stale_edits_and_stale_approval_fail_and_rejection_cannot_be_bypassed(): void
+    {
+        $id = $this->create();
+        $payload = $this->edit($id);
+        $url = self::ROOT."/$id";
+        $this->post($url, ['_method' => 'put', 'payload' => json_encode($payload)])->assertSessionHasNoErrors();
+        $this->putJson($url, $payload)->assertJsonValidationErrors('revision');
+        $this->actingAs($this->admin)->patchJson("/admin/product-reviews/$id", ['status' => 'ACTIVE', 'revision' => 1])->assertJsonValidationErrors('revision');
+        $this->patch("/admin/product-reviews/$id", ['status' => 'REJECTED', 'revision' => 2, 'note' => 'Sửa ảnh'])->assertSessionHasNoErrors();
+        $this->actingAs($this->owner)->patchJson("$url/status", ['status' => 'ACTIVE'])->assertUnprocessable();
+        $this->assertDatabaseHas('products', ['review_note' => 'Sửa ảnh', 'status' => 'REJECTED']);
+        $this->patch("$url/status", ['status' => 'PENDING'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('products', ['status' => 'PENDING', 'review_note' => null]);
+    }
+
+    public function test_shop_boundaries_cover_ids_nested_records_and_atomic_bulk_actions(): void
+    {
+        $root = self::ROOT;
+        $a = $this->create('first', 'DRAFT');
+        $b = $this->create('second', 'DRAFT');
+        $other = $this->seller();
+        $foreign = $this->actingAs($other)->create('foreign', 'DRAFT');
+        $this->get($root)->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.id', $foreign));
+        $this->get("$root/$a")->assertNotFound();
+        $this->put("$root/$a", $this->edit($a))->assertNotFound();
+        $this->delete("$root/$a")->assertNotFound();
+        $this->patch("$root/$a/status", ['status' => 'PENDING'])->assertNotFound();
+        $this->put("$root/$foreign", $this->edit($a))->assertNotFound();
+        $this->actingAs($this->owner)->patch("$root/bulk", ['action' => 'DELETE', 'ids' => [$a, $foreign]])->assertNotFound();
+        $this->assertDatabaseCount('products', 3);
+        $this->patch("$root/bulk", ['action' => 'PENDING', 'ids' => [$a, $b]])->assertSessionHasNoErrors();
+        $this->assertSame(2, DB::table('products')->where('status', 'PENDING')->count());
+        $this->patchJson("$root/bulk", ['action' => 'ACTIVE', 'ids' => [$a, $b]])->assertUnprocessable();
+        $this->patch("$root/bulk", ['action' => 'DELETE', 'ids' => [$a, $b]])->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('products', 1);
+        $this->assertDatabaseHas('products', ['id' => $foreign, 'status' => 'DRAFT']);
+        $this->shop->update(['status' => 'PAUSED']);
+        $this->post($root, $this->data())->assertForbidden();
+        $this->actingAs(User::factory()->create())->post($root, $this->data())->assertForbidden();
+    }
+
+    public function test_malformed_combinations_skus_prices_and_unready_products_roll_back(): void
+    {
+        foreach ([
+            ['variants.1.values', ['Xanh', 'S']], ['variants.0.values', ['Xanh']], ['variants.0.values', ['Sai', 'S']],
+            ['variants.1.sku', 'xs'], ['options.1.name', 'MÀU'], ['options.0.values.1', 'XANH'],
+            ['variants.0.price', '1.999'], ['variants.0.price', 0], ['variants.0.compare_at_price', '123.44'],
+            ['variants.0.status', 'INACTIVE'], ['category_id', null], ['status', 'ACTIVE'],
+        ] as [$field, $value]) {
+            $data = $this->data();
+            data_set($data, $field, $value);
+            $this->postJson(self::ROOT, $data)->assertUnprocessable();
+            $this->assertDatabaseCount('products', 0);
+        }
+        $this->assertDatabaseCount('inventories', 0);
+        $this->assertDatabaseCount('product_option_values', 0);
+        $this->assertDatabaseCount('inventory_movements', 0);
+    }
+
+    public function test_reservations_and_sales_prevent_destructive_changes(): void
+    {
+        $id = $this->create();
+        $second = $this->create('other');
+        $payload = $this->edit($id);
+        $held = $payload['variants'][1]['id'];
+        DB::table('inventories')->where('variant_id', $held)->update(['reserved_quantity' => 1]);
+        array_pop($payload['variants']);
+        $this->putJson(self::ROOT."/$id", $payload)->assertJsonValidationErrors('variants');
+        $this->patchJson(self::ROOT.'/bulk', ['ids' => [$second, $id], 'action' => 'DELETE'])->assertUnprocessable();
+        $this->assertDatabaseCount('products', 2);
+        DB::table('inventories')->where('variant_id', $held)->update(['reserved_quantity' => 0, 'sold_quantity' => 1]);
+        $this->deleteJson(self::ROOT."/$id")->assertJsonValidationErrors('variants');
+        $this->assertDatabaseCount('product_variants', 4);
+    }
+
+    public function test_private_media_order_cover_removal_and_file_cleanup(): void
+    {
+        $root = self::ROOT;
+        $data = [...$this->data(), 'media' => [['upload' => 0], ['upload' => 1]], 'cover' => 1];
+        $this->post($root, ['payload' => json_encode($data), 'uploads' => [$this->png(), $this->png()]])->assertSessionHasNoErrors();
+        $id = DB::table('products')->sole()->id;
+        [$a, $b] = DB::table('product_media')->orderBy('sort_order')->get()->all();
+        $this->assertTrue((bool) $b->is_cover);
+        $this->get("/product-media/$a->id")->assertOk();
+        $other = $this->seller();
+        $this->actingAs($other)->get("/product-media/$a->id")->assertNotFound();
+        $this->post($root, [...$this->data('steal'), 'media' => [['id' => $a->id]], 'cover' => 0])->assertNotFound();
+        $this->actingAs($this->admin)->patch("/admin/product-reviews/$id", ['revision' => 1, 'status' => 'ACTIVE'])->assertSessionHasNoErrors();
+        $this->actingAs($other)->get('/')->assertInertia(fn (Assert $page) => $page->where("covers.$id", $b->id));
+        $this->get("/product-media/$b->id")->assertOk();
+        $this->actingAs($this->owner);
+        $data = [...$this->edit($id), 'media' => [['id' => $b->id], ['id' => $a->id]], 'cover' => 1];
+        $this->put("$root/$id", $data)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('product_media', ['id' => $a->id, 'sort_order' => 1, 'is_cover' => true]);
+        $this->actingAs($other)->get("/product-media/$b->id")->assertNotFound();
+        $this->actingAs($this->owner);
+        $this->put("$root/$id", [...$this->edit($id), 'media' => [['id' => $a->id]], 'cover' => 0])->assertSessionHasNoErrors();
+        Storage::disk('local')->assertMissing($b->path);
+        Storage::disk('local')->assertExists($a->path);
+        $this->delete("$root/$id")->assertSessionHasNoErrors();
+        Storage::disk('local')->assertMissing($a->path);
+    }
+
+    public function test_default_variant_and_video_without_cover_can_be_saved_but_video_cannot_be_a_cover(): void
+    {
+        $video = UploadedFile::fake()->create('clip.mp4', 20, 'video/mp4');
+        $payload = [
+            'name' => 'Áo trơn', 'slug' => '', 'status' => 'DRAFT', 'options' => [],
+            'variants' => [['sku' => 'AO', 'price' => '25000', 'compare_at_price' => null, 'status' => 'ACTIVE', 'values' => []]],
+            'media' => [['upload' => 0]], 'cover' => null,
+        ];
+        $this->post(self::ROOT, ['payload' => json_encode($payload), 'uploads' => [$video]])->assertSessionHasNoErrors()->assertRedirect(self::ROOT);
+        $product = DB::table('products')->sole();
+        $this->assertSame('ao-tron', $product->slug);
+        $media = DB::table('product_media')->sole();
+        $this->assertSame('video', $media->type);
+        $this->assertFalse((bool) $media->is_cover);
+        $payload['variants'][0]['id'] = DB::table('product_variants')->sole()->id;
+        $this->putJson(self::ROOT."/$product->id", [...$payload, 'revision' => 1, 'media' => [['id' => $media->id]], 'cover' => 0])
+            ->assertJsonValidationErrors('media');
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'revision' => 1]);
+        Storage::disk('local')->assertExists($media->path);
+    }
+
+    public function test_invalid_upload_or_cover_never_leaves_files(): void
+    {
+        $payload = [...$this->data(), 'media' => [['upload' => 0]], 'cover' => 2];
+        $this->post(self::ROOT, [...$payload, 'uploads' => [$this->png()]])->assertSessionHasErrors('media');
+        $this->post(self::ROOT, [...$payload, 'uploads' => [$this->uploaded('image.jpg', 'bogus')]])->assertSessionHasErrors('uploads.0');
+        $this->assertDatabaseCount('product_media', 0);
+        $this->assertDatabaseCount('products', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+}
