@@ -4,19 +4,18 @@ namespace App\Http\Controllers;
 
 use App\Enums\CatalogSection;
 use App\Models\Shop;
+use App\Services\Catalog\ProductCatalog;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
-use stdClass;
 
 class StorefrontController extends Controller
 {
-    public function __invoke(Request $request): Response
+    public function __invoke(Request $request, ProductCatalog $catalog): Response
     {
-        $categories = $this->categories();
+        $categories = $catalog->categories();
         $brands = CatalogSection::Brands->ordered()->where('status', 'ACTIVE')->get(['id', 'name', 'slug', 'image_url']);
         $category = $request->query('category') ?? '';
         $brand = $request->query('brand') ?? '';
@@ -53,6 +52,11 @@ class StorefrontController extends Controller
             ->get(['m.product_id', 't.name'])->groupBy('product_id')->map->pluck('name');
 
         return Inertia::render('welcome', [
+            'covers' => DB::table('product_media')->whereIn('product_id', $products->pluck('id'))
+                ->where('is_cover', true)->pluck('id', 'product_id'),
+            'prices' => DB::table('product_variants')->whereIn('product_id', $products->pluck('id'))
+                ->where('status', 'ACTIVE')->where('price', '>', 0)->orderBy('price')->orderBy('id')
+                ->get(['product_id', 'price', 'compare_at_price'])->unique('product_id')->keyBy('product_id'),
             'categories' => $categories,
             'brands' => $brands,
             'banners' => CatalogSection::Banners->ordered()->where('status', 'ACTIVE')->get(['id', 'name', 'image_url']),
@@ -60,24 +64,5 @@ class StorefrontController extends Controller
             'tags' => $tags,
             'filters' => ['category' => $category, 'brand' => $brand],
         ]);
-    }
-
-    /** @return Collection<int, stdClass> */
-    private function categories(): Collection
-    {
-        // Chỉ đi từ gốc qua các mục đang bật, giữ thứ tự trong từng nhóm anh em.
-        $children = CatalogSection::Categories->ordered()->where('status', 'ACTIVE')
-            ->get(['id', 'parent_id', 'name', 'slug', 'image_url'])->groupBy('parent_id');
-        $ordered = [];
-        $stack = $children->get('', collect())->reverse()->all();
-        while ($item = array_pop($stack)) {
-            $item->path = [...($ordered[$item->parent_id]->path ?? []), $item->id];
-            $ordered[$item->id] = $item;
-            foreach ($children->get($item->id, collect())->reverse() as $child) {
-                $stack[] = $child;
-            }
-        }
-
-        return collect(array_values($ordered));
     }
 }

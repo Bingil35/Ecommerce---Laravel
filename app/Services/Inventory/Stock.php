@@ -97,7 +97,7 @@ class Stock
         }, 5);
     }
 
-    public function initialize(string $variant, int $quantity, User $actor): void
+    public function initialize(string $variant, int $quantity, User $actor, bool $fromImport = true): void
     {
         // Catalog import creates the variant and its opening balance in one transaction.
         $inventory = [
@@ -110,7 +110,8 @@ class Stock
         DB::table('inventories')->insert($inventory + ['updated_at' => now()]);
 
         if ($quantity > 0) {
-            $this->record((object) $inventory, $actor, 'import', 'Tồn đầu kỳ từ tệp nhập sản phẩm.', $quantity, 0);
+            $this->record((object) $inventory, $actor, $fromImport ? 'import' : 'adjustment',
+                $fromImport ? 'Tồn đầu kỳ từ tệp nhập sản phẩm.' : 'Tồn đầu kỳ khi tạo biến thể.', $quantity, 0);
         }
     }
 

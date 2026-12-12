@@ -1,5 +1,12 @@
 import { Link, usePage } from '@inertiajs/react';
-import { BookOpen, FolderGit2, LayoutGrid, Package, Store } from 'lucide-react';
+import {
+    BookOpen,
+    ClipboardCheck,
+    FolderGit2,
+    LayoutGrid,
+    Package,
+    Store,
+} from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
@@ -15,6 +22,7 @@ import {
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
 import { index as catalog } from '@/routes/admin/catalog';
+import { index as reviews } from '@/routes/admin/product-reviews';
 import { index as products } from '@/routes/shop-owner/products';
 import type { NavItem } from '@/types';
 
@@ -49,6 +57,11 @@ export function AppSidebar() {
         : [...mainNavItems];
     if (auth.roles.includes('ADMIN')) {
         items.push({ title: 'Quản lý nội dung', href: catalog(), icon: Store });
+        items.push({
+            title: 'Duyệt sản phẩm',
+            href: reviews(),
+            icon: ClipboardCheck,
+        });
     }
 
     return (
