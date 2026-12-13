@@ -40,6 +40,18 @@ class SeederTest extends TestCase
         );
     }
 
+    public function test_database_seeder_adds_storefront_demo_only_on_local(): void
+    {
+        Storage::fake('public');
+        $this->seed(DatabaseSeeder::class);
+        $this->assertSame(0, DB::table('products')->count());
+
+        $this->app->detectEnvironment(fn () => 'local');
+        $this->seed(DatabaseSeeder::class);
+        $this->assertSame(6, DB::table('products')->count());
+        $this->assertSame(1, User::where('email', StorefrontDemoSeeder::OWNER_EMAIL)->count());
+    }
+
     public function test_storefront_demo_seeder_fills_the_home_page_and_can_run_twice(): void
     {
         Storage::fake('public');

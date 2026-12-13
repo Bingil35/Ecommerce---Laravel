@@ -26,5 +26,10 @@ class DatabaseSeeder extends Seeder
             ]);
 
         $user->assignRole('CUSTOMER');
+
+        // Dữ liệu mẫu trang chủ chỉ cho máy dev.
+        if (app()->isLocal()) {
+            $this->call(StorefrontDemoSeeder::class);
+        }
     }
 }
