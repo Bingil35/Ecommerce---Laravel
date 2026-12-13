@@ -1,5 +1,12 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+    CategoryBreadcrumb,
+    CategorySidebar,
+    CategorySidebarSkeleton,
+    SubcategoryChips,
+    categoryTrail,
+} from '@/components/storefront/category-nav';
 import { LoadError } from '@/components/storefront/load-error';
 import {
     ProductGrid,
@@ -8,7 +15,7 @@ import {
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
 import { Button } from '@/components/ui/button';
 import { usePublicApi } from '@/hooks/use-public-api';
-import { home, products } from '@/routes';
+import { products } from '@/routes';
 import {
     categories as categoriesApi,
     products as productsApi,
@@ -17,6 +24,7 @@ import type { PublicCategory, PublicPage, PublicProduct } from '@/types';
 
 const PER_PAGE = 24;
 const FILTERS = ['category', 'shop', 'featured'] as const;
+const GRID = 'md:grid-cols-3 lg:grid-cols-4';
 
 type Filters = Partial<Record<(typeof FILTERS)[number] | 'page', string>>;
 
@@ -33,26 +41,6 @@ function readFilters(url: string): Filters {
     return filters;
 }
 
-function findCategory(
-    tree: PublicCategory[],
-    slug: string,
-): PublicCategory | null {
-    for (const node of tree) {
-        if (node.slug === slug) {
-            return node;
-        }
-        const child = findCategory(node.children, slug);
-        if (child) {
-            return child;
-        }
-    }
-
-    return null;
-}
-
-const chip =
-    'rounded-full border border-kala-field-border bg-white px-3 py-1 text-sm text-kala-navy outline-none hover:border-kala-blue hover:text-kala-blue focus-visible:ring-2 focus-visible:ring-kala-blue';
-
 export default function ProductList() {
     const filters = readFilters(usePage().url);
     const page = Number(filters.page ?? 1);
@@ -60,10 +48,11 @@ export default function ProductList() {
         productsApi.url({ query: { ...filters, perPage: PER_PAGE } }),
     );
     const tree = usePublicApi<PublicCategory[]>(categoriesApi.url());
-    const category =
+    const trail =
         filters.category && tree.data
-            ? findCategory(tree.data, filters.category)
-            : null;
+            ? categoryTrail(tree.data, filters.category)
+            : [];
+    const category = trail.at(-1);
 
     const missingCategory =
         list.error?.status === 404 && filters.category !== undefined;
@@ -80,105 +69,110 @@ export default function ProductList() {
         <>
             <Head title={title} />
             <StorefrontShell>
-                <section aria-labelledby="product-list" className="space-y-5">
-                    <div className="space-y-1">
-                        <Link
-                            href={home()}
-                            className="text-sm text-kala-blue hover:underline"
-                        >
-                            Trang chủ
-                        </Link>
+                <section aria-labelledby="product-list" className="space-y-6">
+                    <header className="space-y-2">
+                        <CategoryBreadcrumb trail={trail} />
                         <h1
                             id="product-list"
-                            className="text-2xl font-semibold text-kala-navy"
+                            className="text-2xl font-bold text-kala-navy sm:text-3xl"
                         >
                             {filters.category && tree.loading ? (
-                                <span className="inline-block h-7 w-48 animate-pulse rounded-md bg-primary/10" />
+                                <span className="inline-block h-8 w-48 animate-pulse rounded-md bg-primary/10" />
                             ) : (
                                 title
                             )}
                         </h1>
-                        {pagination && (
-                            <p className="text-sm text-kala-muted">
-                                {pagination.total} sản phẩm
-                            </p>
-                        )}
+                        <p className="text-sm text-kala-muted">
+                            Khám phá các sản phẩm đang được bán trên Kala.
+                        </p>
+                    </header>
+
+                    <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-6">
+                        <aside className="hidden lg:block">
+                            {tree.loading && <CategorySidebarSkeleton />}
+                            {tree.data && (
+                                <CategorySidebar
+                                    tree={tree.data}
+                                    trail={trail}
+                                />
+                            )}
+                        </aside>
+
+                        <div className="space-y-4">
+                            <div className="lg:hidden">
+                                <SubcategoryChips trail={trail} />
+                            </div>
+
+                            {pagination && (
+                                <p className="text-sm text-kala-muted">
+                                    {pagination.total} sản phẩm
+                                </p>
+                            )}
+
+                            {list.loading && (
+                                <ProductGridSkeleton
+                                    count={12}
+                                    className={GRID}
+                                />
+                            )}
+                            {list.error && (
+                                <LoadError
+                                    message={list.error.message}
+                                    onRetry={
+                                        list.error.status === 404
+                                            ? undefined
+                                            : list.retry
+                                    }
+                                    showHome={list.error.status === 404}
+                                />
+                            )}
+                            {list.data && (
+                                <ProductGrid
+                                    products={list.data.items}
+                                    emptyMessage="Không có sản phẩm nào phù hợp."
+                                    className={GRID}
+                                />
+                            )}
+
+                            {pagination && pagination.lastPage > 1 && (
+                                <nav
+                                    aria-label="Phân trang"
+                                    className="flex items-center justify-center gap-3 pt-2 text-sm"
+                                >
+                                    {page > 1 ? (
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                            className="rounded-full"
+                                        >
+                                            <Link href={pageHref(page - 1)}>
+                                                <ChevronLeft />
+                                                Trang trước
+                                            </Link>
+                                        </Button>
+                                    ) : null}
+                                    <span>
+                                        Trang {pagination.page} /{' '}
+                                        {pagination.lastPage}
+                                    </span>
+                                    {page < pagination.lastPage ? (
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                            className="rounded-full"
+                                        >
+                                            <Link href={pageHref(page + 1)}>
+                                                Trang sau
+                                                <ChevronRight />
+                                            </Link>
+                                        </Button>
+                                    ) : null}
+                                </nav>
+                            )}
+                        </div>
                     </div>
-
-                    {category && category.children.length > 0 && (
-                        <nav
-                            aria-label="Danh mục con"
-                            className="flex flex-wrap gap-2"
-                        >
-                            {category.children.map((child) => (
-                                <Link
-                                    key={child.id}
-                                    href={products({
-                                        query: { category: child.slug },
-                                    })}
-                                    className={chip}
-                                >
-                                    {child.name}
-                                </Link>
-                            ))}
-                        </nav>
-                    )}
-
-                    {list.loading && <ProductGridSkeleton count={12} />}
-                    {list.error && (
-                        <LoadError
-                            message={list.error.message}
-                            onRetry={
-                                list.error.status === 404
-                                    ? undefined
-                                    : list.retry
-                            }
-                            showHome={list.error.status === 404}
-                        />
-                    )}
-                    {list.data && (
-                        <ProductGrid
-                            products={list.data.items}
-                            emptyMessage="Không có sản phẩm nào phù hợp."
-                        />
-                    )}
-
-                    {pagination && pagination.lastPage > 1 && (
-                        <nav
-                            aria-label="Phân trang"
-                            className="flex items-center justify-center gap-3 text-sm"
-                        >
-                            {page > 1 ? (
-                                <Button
-                                    asChild
-                                    variant="outline"
-                                    size="sm"
-                                    className="rounded-full"
-                                >
-                                    <Link href={pageHref(page - 1)}>
-                                        <ChevronLeft />
-                                        Trang trước
-                                    </Link>
-                                </Button>
-                            ) : null}
-                            <span>
-                                Trang {pagination.page} / {pagination.lastPage}
-                            </span>
-                            {page < pagination.lastPage ? (
-                                <Button
-                                    asChild
-                                    variant="outline"
-                                    size="sm"
-                                    className="rounded-full"
-                                >
-                                    <Link href={pageHref(page + 1)}>
-                                        Trang sau
-                                        <ChevronRight />
-                                    </Link>
-                                </Button>
-                            ) : null}
-                        </nav>
-                    )}
                 </section>
             </StorefrontShell>
         </>
