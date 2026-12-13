@@ -2,9 +2,12 @@
 
 namespace App\Http\Requests\Storefront;
 
+use App\Enums\ProductSort;
 use App\Services\Storefront\ProductSearch;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Enum;
 
 /**
  * Tham số tìm kiếm, lọc, sắp xếp và phân trang của GET /api/public/products (SCRUM-75).
@@ -18,8 +21,6 @@ class SearchProductsRequest extends FormRequest
     public const PER_PAGE = 24;
 
     public const MAX_PER_PAGE = 48;
-
-    public const SORTS = ['newest', 'price_asc', 'price_desc', 'name_asc', 'name_desc', 'rating_desc', 'best_selling'];
 
     /** Giới hạn của DECIMAL(18,2). */
     private const MAX_PRICE = 9999999999999999;
@@ -41,7 +42,7 @@ class SearchProductsRequest extends FormRequest
         ];
     }
 
-    /** @return array<string, list<string>> */
+    /** @return array<string, list<string|Enum>> */
     public function rules(): array
     {
         return [
@@ -50,12 +51,13 @@ class SearchProductsRequest extends FormRequest
             // Nhiều thương hiệu phân tách bằng dấu phẩy: brand=sen,an-phuoc (slug không chứa dấu phẩy).
             'brand' => ['nullable', 'string', 'max:1000'],
             'shop' => ['nullable', 'string', 'max:255'],
+            'shopProvince' => ['nullable', 'string', 'max:100'],
             'priceMin' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_PRICE],
             'priceMax' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_PRICE],
             'ratingMin' => ['nullable', 'numeric', 'between:0,5'],
             'inStock' => ['nullable', self::BOOLEAN],
             'featured' => ['nullable', self::BOOLEAN],
-            'sort' => ['nullable', 'in:'.implode(',', self::SORTS)],
+            'sort' => ['nullable', Rule::enum(ProductSort::class)],
             ...self::pageRules(),
         ];
     }
@@ -76,7 +78,7 @@ class SearchProductsRequest extends FormRequest
     public function attributes(): array
     {
         return [
-            'q' => 'từ khóa', 'category' => 'danh mục', 'brand' => 'thương hiệu', 'shop' => 'cửa hàng',
+            'q' => 'từ khóa', 'category' => 'danh mục', 'brand' => 'thương hiệu', 'shop' => 'cửa hàng', 'shopProvince' => 'tỉnh/thành của cửa hàng',
             'priceMin' => 'giá tối thiểu', 'priceMax' => 'giá tối đa', 'ratingMin' => 'đánh giá tối thiểu',
             'inStock' => 'còn hàng', 'featured' => 'nổi bật', 'sort' => 'sắp xếp', 'page' => 'trang', 'perPage' => 'số mục mỗi trang',
         ];
@@ -99,12 +101,13 @@ class SearchProductsRequest extends FormRequest
             'category' => $data['category'] ?? null,
             'brand' => $split($data['brand'] ?? null, '/\s*,\s*/u'),
             'shop' => $data['shop'] ?? null,
+            'shopProvince' => $data['shopProvince'] ?? null,
             'priceMin' => isset($data['priceMin']) ? (string) $data['priceMin'] : null,
             'priceMax' => isset($data['priceMax']) ? (string) $data['priceMax'] : null,
             'ratingMin' => isset($data['ratingMin']) ? (string) $data['ratingMin'] : null,
             'inStock' => $bool('inStock'),
             'featured' => $bool('featured'),
-            'sort' => $data['sort'] ?? 'newest',
+            'sort' => ProductSort::tryFrom((string) ($data['sort'] ?? '')) ?? ProductSort::Relevance,
         ];
     }
 

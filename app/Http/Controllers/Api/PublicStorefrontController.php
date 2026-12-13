@@ -50,6 +50,11 @@ class PublicStorefrontController extends Controller
             (int) ($data['page'] ?? 1), (int) ($data['perPage'] ?? SearchProductsRequest::PER_PAGE)));
     }
 
+    public function shopLocations(): JsonResponse
+    {
+        return ApiResponse::success('Lấy danh sách tỉnh/thành của cửa hàng thành công.', $this->storefront->shopLocations());
+    }
+
     public function shop(string $slug): JsonResponse
     {
         return ApiResponse::success('Lấy thông tin cửa hàng thành công.', $this->storefront->shopDetail($slug));

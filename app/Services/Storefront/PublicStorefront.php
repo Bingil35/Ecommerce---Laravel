@@ -102,6 +102,29 @@ class PublicStorefront
         ];
     }
 
+    /**
+     * Tỉnh/thành có shop mở bán, cho bộ lọc shopProvince của danh sách sản phẩm.
+     * province đã cắt khoảng trắng, dùng thẳng làm shopProvince; productCount đếm theo ProductCatalog::listed().
+     *
+     * @return array<int, array{province: string, shopCount: int, productCount: int}>
+     */
+    public function shopLocations(): array
+    {
+        $province = 'trim(address_province)';
+        $shops = Shop::query()->openForSales()->toBase()->whereRaw("$province <> ''")
+            ->selectRaw("$province as province, count(*) as shop_count")->groupByRaw($province)->orderBy('province')->get();
+        $products = $this->catalog->listed()->join('shops', 'shops.id', '=', 'products.shop_id')
+            ->groupByRaw('trim(shops.address_province)')
+            ->selectRaw('trim(shops.address_province) as province, count(*) as product_count')
+            ->pluck('product_count', 'province');
+
+        return $shops->map(fn (stdClass $row) => [
+            'province' => $row->province,
+            'shopCount' => (int) $row->shop_count,
+            'productCount' => (int) $products->get($row->province, 0),
+        ])->all();
+    }
+
     private function openShop(string $slug): Shop
     {
         $shop = Shop::query()->openForSales()->where('slug', $slug)->first();

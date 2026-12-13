@@ -72,7 +72,10 @@ function HomeContent({ data }: { data: PublicHome }) {
                         suggestions.length > 0 && (
                             <Link
                                 href={products({
-                                    query: featured ? { featured: 1 } : {},
+                                    // Không có sản phẩm nổi bật thì khối này là hàng mới: giữ thứ tự mới nhất.
+                                    query: featured
+                                        ? { featured: 1 }
+                                        : { sort: 'newest' },
                                 })}
                                 className="flex shrink-0 items-center gap-1 rounded text-sm font-medium text-kala-blue outline-none hover:underline focus-visible:ring-2 focus-visible:ring-kala-blue"
                             >

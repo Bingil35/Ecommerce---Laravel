@@ -2,6 +2,7 @@
 
 namespace App\Services\Storefront;
 
+use App\Enums\ProductSort;
 use App\Models\Shop;
 use App\Services\Catalog\ProductCatalog;
 use Illuminate\Database\Query\Builder;
@@ -14,8 +15,8 @@ use stdClass;
  *
  * Mọi giá trị người dùng nhập đi qua binding; sort chỉ ánh xạ từ whitelist của SearchProductsRequest.
  *
- * @phpstan-type SearchFilters array{q: list<string>, category: ?string, brand: list<string>, shop: ?string, priceMin: ?string,
- *     priceMax: ?string, ratingMin: ?string, inStock: ?bool, featured: ?bool, sort: string}
+ * @phpstan-type SearchFilters array{q: list<string>, category: ?string, brand: list<string>, shop: ?string, shopProvince: ?string, priceMin: ?string,
+ *     priceMax: ?string, ratingMin: ?string, inStock: ?bool, featured: ?bool, sort: ProductSort}
  */
 class ProductSearch
 {
@@ -53,6 +54,10 @@ class ProductSearch
             abort_if($shop === null, 404, 'Không tìm thấy cửa hàng.');
             $query->where('products.shop_id', $shop);
         }
+        if (($value = $filters['shopProvince']) !== null) {
+            // So với giá trị đã cắt khoảng trắng, giống cách shop-locations gom nhóm; hoa thường theo collation.
+            $query->whereIn('products.shop_id', DB::table('shops')->whereRaw('trim(address_province) = ?', [$value])->select('id'));
+        }
 
         if ($filters['priceMin'] !== null) {
             $this->wherePrice($query, '>=', $filters['priceMin']);
@@ -78,17 +83,18 @@ class ProductSearch
     }
 
     /** Mọi kiểu sắp xếp kết thúc bằng products.id để thứ tự xác định tuyệt đối giữa các trang. */
-    private function sort(Builder $query, string $sort): Builder
+    private function sort(Builder $query, ProductSort $sort): Builder
     {
         $query->reorder();
         match ($sort) {
-            'price_asc' => $query->orderBy($this->minPrice()),
-            'price_desc' => $query->orderByDesc($this->minPrice()),
-            'name_asc' => $query->orderBy('products.name'),
-            'name_desc' => $query->orderByDesc('products.name'),
-            'rating_desc' => $query->orderByDesc('products.rating_average')->orderByDesc('products.rating_count'),
-            'best_selling' => $query->orderByDesc($this->soldQuantity()),
-            default => $query->orderByDesc('products.created_at'),
+            // Liên quan nhất: chưa chấm điểm khớp từ khóa (Optional), tạm xếp giá tăng dần dù có q hay không.
+            ProductSort::Relevance, ProductSort::PriceAsc => $query->orderBy($this->minPrice()),
+            ProductSort::PriceDesc => $query->orderByDesc($this->minPrice()),
+            ProductSort::NameAsc => $query->orderBy('products.name'),
+            ProductSort::NameDesc => $query->orderByDesc('products.name'),
+            ProductSort::RatingDesc => $query->orderByDesc('products.rating_average')->orderByDesc('products.rating_count'),
+            ProductSort::BestSelling => $query->orderByDesc($this->soldQuantity()),
+            ProductSort::Newest => $query->orderByDesc('products.created_at'),
         };
 
         return $query->orderBy('products.id');
