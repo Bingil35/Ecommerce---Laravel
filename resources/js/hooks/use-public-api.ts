@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export type PublicApiError = { status: number | null; message: string };
+export type PublicApiError = {
+    status: number | null;
+    message: string;
+    /** Lỗi 422 theo từng tham số, dạng Laravel: { priceMax: ['...'] }. */
+    errors?: Record<string, string[]>;
+};
 
 type Result<T> = {
     key: string;
@@ -30,6 +35,7 @@ async function request<T>(url: string, signal: AbortSignal): Promise<T> {
     const body = (await response.json().catch(() => null)) as {
         success?: boolean;
         message?: string;
+        errors?: Record<string, string[]>;
         data?: T;
     } | null;
     if (!response.ok || !body?.success) {
@@ -38,22 +44,33 @@ async function request<T>(url: string, signal: AbortSignal): Promise<T> {
             response.status < 500 && body?.message
                 ? body.message
                 : FALLBACK_MESSAGE;
-        throw { status: response.status, message } satisfies PublicApiError;
+        throw {
+            status: response.status,
+            message,
+            errors: response.status === 422 ? body?.errors : undefined,
+        } satisfies PublicApiError;
     }
 
     return body.data as T;
 }
 
-/** GET một endpoint /api/public/*; tự hủy khi url đổi hoặc rời trang. */
+/**
+ * GET một endpoint /api/public/*; tự hủy khi url đổi hoặc rời trang, nên phản hồi cũ đến muộn bị bỏ qua.
+ * previousData là lần tải thành công gần nhất (của url bất kỳ), để giữ nội dung cũ trong lúc tải url mới.
+ */
 export function usePublicApi<T>(url: string) {
     const [attempt, setAttempt] = useState(0);
     const key = `${attempt}:${url}`;
     const [result, setResult] = useState<Result<T> | null>(null);
+    const [previousData, setPreviousData] = useState<T | null>(null);
 
     useEffect(() => {
         const controller = new AbortController();
         request<T>(url, controller.signal).then(
-            (data) => setResult({ key, data, error: null }),
+            (data) => {
+                setResult({ key, data, error: null });
+                setPreviousData(data);
+            },
             (error: unknown) => {
                 if (controller.signal.aborted) {
                     return;
@@ -79,6 +96,7 @@ export function usePublicApi<T>(url: string) {
         data: current?.data ?? null,
         error: current?.error ?? null,
         loading: current === null,
+        previousData,
         retry,
     };
 }

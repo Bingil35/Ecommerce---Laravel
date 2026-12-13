@@ -26,6 +26,10 @@ class StorefrontPagesTest extends TestCase
         // Slug sai do API trả 404 phía client; trang khung luôn mở được.
         $this->get('/products?category=khong-co&page=2')->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('storefront/products'));
+
+        // Trang tìm kiếm (SCRUM-76): tham số sai do client bỏ qua, trang khung luôn mở được.
+        $this->get('/search?q=%25ao&sort=khong-co&page=-1')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('storefront/search')->missing('products'));
     }
 
     public function test_legacy_home_filter_links_redirect_to_the_product_list_with_their_query(): void
@@ -40,7 +44,7 @@ class StorefrontPagesTest extends TestCase
 
     public function test_storefront_is_always_light_while_other_pages_follow_the_appearance_cookie(): void
     {
-        foreach (['/', '/products'] as $url) {
+        foreach (['/', '/products', '/search'] as $url) {
             $html = $this->withUnencryptedCookie('appearance', 'dark')->get($url)->assertOk()->getContent();
             $this->assertStringContainsString('data-light-only', $html);
             $this->assertStringNotContainsString('class="dark"', $html);

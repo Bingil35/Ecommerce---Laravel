@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', StorefrontController::class)->name('home');
 Route::get('products', [StorefrontController::class, 'products'])->name('products');
+Route::get('search', [StorefrontController::class, 'search'])->name('search');
 Route::get('product-media/{media}', ProductMediaController::class)->whereUuid('media')->name('product-media');
 
 // Công khai: phải đọc được khi chưa đăng nhập (liên kết từ form đăng ký).

@@ -1,7 +1,8 @@
 import { Link } from '@inertiajs/react';
 import { Flame, Heart, Star } from 'lucide-react';
+import { useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
-import { discountPercent, formatPrice } from '@/lib/storefront';
+import { discountPercent, formatNumber, formatPrice } from '@/lib/storefront';
 import { products } from '@/routes';
 import type { PublicProduct } from '@/types';
 
@@ -16,25 +17,38 @@ function productHref(product: PublicProduct) {
 
 export function ProductCard({ product }: { product: PublicProduct }) {
     const discount = discountPercent(product.price, product.comparePrice);
+    // Ảnh hỏng thì đổi sang khung chữ đúng một lần, không tải lại để tránh lặp vô hạn.
+    const [imageFailed, setImageFailed] = useState(false);
+    const inStock = product.availableStock > 0;
 
     return (
         <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-kala-field-border/70 bg-white transition-shadow hover:shadow-md">
-            <div className="relative aspect-square bg-muted">
-                {product.thumbnailUrl ? (
+            <div className="relative aspect-square overflow-hidden bg-muted">
+                {product.thumbnailUrl && !imageFailed ? (
                     <img
                         src={product.thumbnailUrl}
-                        alt=""
+                        alt={product.name}
                         loading="lazy"
+                        onError={() => setImageFailed(true)}
                         className="size-full object-cover"
                     />
                 ) : (
-                    <span className="flex size-full items-center justify-center p-3 text-center text-base font-medium text-muted-foreground">
+                    <span
+                        aria-hidden
+                        className="flex size-full items-center justify-center p-3 text-center text-base font-medium text-muted-foreground"
+                    >
                         <span className="line-clamp-3">{product.name}</span>
                     </span>
                 )}
-                <span className="absolute top-2 left-2 flex size-7 items-center justify-center rounded-full bg-white shadow-sm">
-                    <Flame className="size-4 fill-orange-500 text-orange-500" />
-                </span>
+                {product.isFeatured && (
+                    <span
+                        title="Sản phẩm nổi bật"
+                        className="absolute top-2 left-2 flex size-7 items-center justify-center rounded-full bg-white shadow-sm"
+                    >
+                        <Flame className="size-4 fill-orange-500 text-orange-500" />
+                        <span className="sr-only">Sản phẩm nổi bật</span>
+                    </span>
+                )}
                 {/* Yêu thích thuộc story khác: chưa gọi API. */}
                 <button
                     type="button"
@@ -78,9 +92,13 @@ export function ProductCard({ product }: { product: PublicProduct }) {
                     ) : (
                         <span>Chưa có đánh giá</span>
                     )}
-                    <span>
-                        {product.availableStock > 0
-                            ? `Còn ${product.availableStock}`
+                    <span
+                        className={
+                            inStock ? undefined : 'font-medium text-rose-600'
+                        }
+                    >
+                        {inStock
+                            ? `Còn ${formatNumber(product.availableStock)}`
                             : 'Hết hàng'}
                     </span>
                 </div>
