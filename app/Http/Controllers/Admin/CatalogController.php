@@ -35,14 +35,14 @@ class CatalogController extends Controller
         return Inertia::render('admin/catalog', [
             'tab' => $tab,
             'sections' => collect(CatalogSection::cases())->mapWithKeys(fn (CatalogSection $section) => [
-                $section->value => $section->ordered()->get(),
+                $section->value => $section->form()->get(),
             ]),
             'products' => $products,
             'search' => $search,
             'maxUploadKiB' => UploadLimit::catalogKiB(),
             'assignments' => DB::table('product_tag_mappings')
                 ->whereIn('product_id', $products->pluck('id'))
-                ->get()->groupBy('product_id')->map->pluck('product_tag_id'),
+                ->get()->groupBy('product_id')->map->pluck('tag_id'),
         ]);
     }
 
@@ -61,7 +61,7 @@ class CatalogController extends Controller
     public function status(Request $request, CatalogSection $section, string $id): RedirectResponse
     {
         $data = $request->validate(['status' => ['required', 'in:ACTIVE,INACTIVE']]);
-        $item = DB::table($section->value)->where('id', $id);
+        $item = DB::table($section->table())->where('id', $id);
         abort_unless($item->exists(), 404);
         $item->update([...$data, 'updated_at' => now()]);
 

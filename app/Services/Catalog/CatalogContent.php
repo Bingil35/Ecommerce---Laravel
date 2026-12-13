@@ -23,13 +23,14 @@ class CatalogContent
         if ($path !== null) {
             $data['image_url'] = '/storage/'.$path;
         }
+        $data = $section->columns($data);
 
         try {
             $previous = DB::transaction(function () use ($section, $id, $data) {
                 if ($section === CatalogSection::Categories) {
                     $this->checkParent($id, $data['parent_id'] ?? null);
                 }
-                $items = DB::table($section->value);
+                $items = DB::table($section->table());
                 $data['updated_at'] = now();
                 if ($id === null) {
                     $items->insert([...$data, 'id' => (string) Str::uuid(), 'created_at' => now()]);
@@ -40,7 +41,7 @@ class CatalogContent
                 $current = $items->where('id', $id)->lockForUpdate()->firstOrFail();
                 $items->update($data);
 
-                return $current->image_url ?? null;
+                return $section->image($current);
             }, 3);
         } catch (Throwable $e) {
             if ($path !== null) {
@@ -78,7 +79,7 @@ class CatalogContent
     public function delete(CatalogSection $section, string $id): void
     {
         $image = DB::transaction(function () use ($section, $id) {
-            $item = DB::table($section->value)->where('id', $id);
+            $item = DB::table($section->table())->where('id', $id);
             $current = $item->lockForUpdate()->firstOrFail();
             if ($section === CatalogSection::Categories && DB::table('categories')->where('parent_id', $id)->exists()) {
                 throw ValidationException::withMessages(['item' => 'Hãy chuyển hoặc xóa danh mục con trước.']);
@@ -93,7 +94,7 @@ class CatalogContent
             }
             $item->delete();
 
-            return $current->image_url ?? null;
+            return $section->image($current);
         });
 
         $this->removeImage($section, $image);

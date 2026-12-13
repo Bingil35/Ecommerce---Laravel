@@ -56,7 +56,7 @@ class ProductVariants
             }
             $keys[$key] = true;
             $fields = [
-                'sku' => $variant['sku'], 'price' => $variant['price'], 'compare_at_price' => $variant['compare_at_price'] ?? null,
+                'sku' => $variant['sku'], 'price' => $variant['price'], 'compare_price' => $variant['compare_at_price'] ?? null,
                 'status' => $variant['status'], 'combination_key' => $key, 'updated_at' => now(),
             ];
             if (isset($variant['id'])) {

@@ -34,7 +34,7 @@ class SaveCatalogItem extends FormRequest
         }
         if ($section !== CatalogSection::Banners) {
             $rules['slug'] = ['required', 'string', 'max:255', 'regex:/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/',
-                Rule::unique($section->value)->ignore($this->route('id'))];
+                Rule::unique($section->table())->ignore($this->route('id'))];
         }
         if ($section !== CatalogSection::Tags) {
             $rules['image'] = [

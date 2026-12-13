@@ -17,13 +17,25 @@ class ProductCatalog
         return DB::table('products')->where('shop_id', $shop->id)->where('products.status', '<>', 'ARCHIVED');
     }
 
+    /**
+     * Sản phẩm được phép hiện công khai: đang bán, shop mở bán, danh mục và thương hiệu (nếu có) đang bật.
+     *
+     * @param  Collection<int, stdClass>|null  $categories  cây từ categories(), truyền vào nếu đã có
+     */
+    public function listed(?Collection $categories = null): Builder
+    {
+        $categories ??= $this->categories();
+
+        return DB::table('products')->where('products.status', 'ACTIVE')
+            ->whereIn('products.shop_id', Shop::query()->openForSales()->select('id'))
+            ->where(fn (Builder $q) => $q->whereNull('products.category_id')->orWhereIn('products.category_id', $categories->pluck('id')))
+            ->where(fn (Builder $q) => $q->whereNull('products.brand_id')
+                ->orWhereIn('products.brand_id', DB::table('brands')->where('status', 'ACTIVE')->select('id')));
+    }
+
     public function visible(string $product): bool
     {
-        return DB::table('products')->where('id', $product)->where('status', 'ACTIVE')
-            ->whereIn('shop_id', Shop::query()->openForSales()->select('id'))
-            ->where(fn (Builder $q) => $q->whereNull('category_id')->orWhereIn('category_id', $this->categories()->pluck('id')))
-            ->where(fn (Builder $q) => $q->whereNull('brand_id')->orWhereIn('brand_id', DB::table('brands')->where('status', 'ACTIVE')->select('id')))
-            ->exists();
+        return $this->listed()->where('products.id', $product)->exists();
     }
 
     /** @param list<string> $products */
@@ -60,7 +72,7 @@ class ProductCatalog
         $product->options = $options->map(fn ($o) => ['name' => $o->name, 'values' => $grouped->get($o->id, collect())->pluck('value')]);
         $variants = DB::table('product_variants as v')->join('inventories as i', 'i.variant_id', '=', 'v.id')
             ->where('v.product_id', $product->id)->where('v.status', '<>', 'ARCHIVED')->orderBy('v.sku')
-            ->get(['v.id', 'v.sku', 'v.status', 'v.price', 'v.compare_at_price', 'i.quantity as stock', 'i.reserved_quantity', 'i.sold_quantity']);
+            ->get(['v.id', 'v.sku', 'v.status', 'v.price', 'v.compare_price as compare_at_price', 'i.quantity as stock', 'i.reserved_quantity', 'i.sold_quantity']);
         $selections = DB::table('variant_option_values as m')
             ->join('product_option_values as v', 'v.id', '=', 'm.option_value_id')
             ->join('product_options as o', 'o.id', '=', 'v.product_option_id')
@@ -71,7 +83,7 @@ class ProductCatalog
         }
         $product->variants = $variants;
         $product->media = DB::table('product_media')->where('product_id', $product->id)
-            ->orderBy('sort_order')->get(['id', 'type', 'is_cover']);
+            ->orderBy('sort_order')->get(['id', 'media_type as type', 'is_cover']);
 
         return $product;
     }

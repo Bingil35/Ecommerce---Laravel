@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Catalog;
 
+use App\Enums\CatalogSection;
 use App\Models\Shop;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -41,7 +42,9 @@ class AdminCatalogTest extends TestCase
         }
         $this->post("/admin/catalog/$section", $data)->assertRedirect()->assertSessionHasNoErrors();
 
-        return DB::table($section)->where('name', $name)->sole()->id;
+        $catalog = CatalogSection::from($section);
+
+        return DB::table($catalog->table())->where($catalog->nameColumn(), $name)->sole()->id;
     }
 
     private function product(?string $category, string $status = 'ACTIVE'): string
@@ -84,6 +87,8 @@ class AdminCatalogTest extends TestCase
         $upload = $section !== 'product_tags';
         $data = ['name' => 'Áo đẹp', 'sort_order' => 5, 'status' => 'ACTIVE'];
         $root = "/admin/catalog/$section";
+        $catalog = CatalogSection::from($section);
+        $table = $catalog->table();
         if ($upload) {
             $this->post($root, [...$data, 'image' => $this->uploaded('x.png', 'not an image')])
                 ->assertSessionHasErrors('image');
@@ -94,36 +99,40 @@ class AdminCatalogTest extends TestCase
         $id = $this->item($section, 'Áo đẹp', $upload ? ['image' => $this->png()] : []);
         $other = $this->item($section, 'Mục khác', ['sort_order' => 6]);
         $url = "$root/$id";
-        $before = DB::table($section)->find($id);
+        $before = DB::table($table)->find($id);
         if ($section !== 'banners') {
             $this->assertSame('ao-dep', $before->slug);
             $this->post($root, $data)->assertSessionHasErrors('slug');
         }
         if ($upload) {
-            Storage::disk('public')->assertExists(Str::after($before->image_url, '/storage/'));
+            Storage::disk('public')->assertExists(Str::after($catalog->image($before), '/storage/'));
             $data['image'] = $this->png();
         }
         $this->post($url, [...$data, 'name' => 'Đã sửa', '_method' => 'put'])->assertSessionHasNoErrors()->assertRedirect();
-        $after = DB::table($section)->find($id);
+        $after = DB::table($table)->find($id);
+        $this->assertSame('Đã sửa', $after->{$catalog->nameColumn()});
+        $this->assertSame(5, (int) $after->{$catalog->sortColumn()});
         if ($upload) {
-            Storage::disk('public')->assertMissing(Str::after($before->image_url, '/storage/'));
-            Storage::disk('public')->assertExists(Str::after($after->image_url, '/storage/'));
+            Storage::disk('public')->assertMissing(Str::after($catalog->image($before), '/storage/'));
+            Storage::disk('public')->assertExists(Str::after($catalog->image($after), '/storage/'));
         }
         $this->patch("$url/status", ['status' => 'INVALID'])->assertSessionHasErrors('status');
         $this->patch("$url/status", ['status' => 'INACTIVE'])->assertRedirect();
         $this->get("/admin/catalog?tab=$section")->assertInertia(fn (Assert $page) => $page
             ->component('admin/catalog')->where('tab', $section)
             ->where("sections.$section.0.id", $id)->where("sections.$section.0.name", 'Đã sửa')
-            ->where("sections.$section.0.status", 'INACTIVE')->where("sections.$section.1.id", $other));
+            ->where("sections.$section.0.status", 'INACTIVE')->where("sections.$section.0.sort_order", 5)
+            ->where("sections.$section.1.id", $other)
+            ->when($upload, fn (Assert $page) => $page->where("sections.$section.0.image_url", $catalog->image($after))));
         if ($section !== 'product_tags') {
             $this->get('/')->assertInertia(fn (Assert $page) => $page->has($section, 1)->where("$section.0.id", $other));
             $this->patch("$url/status", ['status' => 'ACTIVE'])->assertRedirect();
             $this->get('/')->assertInertia(fn (Assert $page) => $page->has($section, 2)->where("$section.0.id", $id));
         }
         $this->delete($url)->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertDatabaseMissing($section, ['id' => $id]);
+        $this->assertDatabaseMissing($table, ['id' => $id]);
         if ($upload) {
-            Storage::disk('public')->assertMissing(Str::after($after->image_url, '/storage/'));
+            Storage::disk('public')->assertMissing(Str::after($catalog->image($after), '/storage/'));
         }
     }
 
@@ -175,10 +184,7 @@ class AdminCatalogTest extends TestCase
         $this->patch("/admin/catalog/product_tags/$second/status", ['status' => 'INACTIVE'])->assertRedirect();
         $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where("tags.$product", ['Mới']));
         $this->patch("/admin/catalog/brands/$brand/status", ['status' => 'INACTIVE'])->assertRedirect();
-        $this->get('/')->assertInertia(fn (Assert $page) => $page
-            ->has('brands', 0)->has('products.data', 1)
-            ->where('products.data.0.id', $product)->where('products.data.0.brand_id', null)
-            ->where("tags.$product", ['Mới']));
+        $this->get('/')->assertInertia(fn (Assert $page) => $page->has('brands', 0)->has('products.data', 0));
         $this->get('/?brand=sen')->assertNotFound();
         $this->put($url, [...$assigned, 'brand_id' => null, 'tag_ids' => []])->assertSessionHasNoErrors();
         $this->assertDatabaseCount('product_tag_mappings', 0);
@@ -202,7 +208,7 @@ class AdminCatalogTest extends TestCase
         $this->putJson($url, [...$snapshot, 'tag_ids' => [$first]])->assertRedirect();
         $this->actingAs($this->admin())->putJson($url, [...$snapshot, 'tag_ids' => [$second]])
             ->assertJsonValidationErrors('original_tag_ids');
-        $this->assertSame([$first], DB::table('product_tag_mappings')->where('product_id', $product)->pluck('product_tag_id')->all());
+        $this->assertSame([$first], DB::table('product_tag_mappings')->where('product_id', $product)->pluck('tag_id')->all());
 
         $this->putJson($url, [...$snapshot, 'original_tag_ids' => [$first], 'tag_ids' => [$first, $second]])->assertRedirect();
         $this->assertDatabaseCount('product_tag_mappings', 2);
