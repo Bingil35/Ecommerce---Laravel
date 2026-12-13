@@ -51,7 +51,7 @@ function findCategory(
 }
 
 const chip =
-    'rounded-full border border-kala-field-border bg-white px-3 py-1 text-sm text-kala-navy outline-none hover:border-kala-blue hover:text-kala-blue focus-visible:ring-2 focus-visible:ring-kala-blue dark:border-border dark:bg-card dark:text-foreground';
+    'rounded-full border border-kala-field-border bg-white px-3 py-1 text-sm text-kala-navy outline-none hover:border-kala-blue hover:text-kala-blue focus-visible:ring-2 focus-visible:ring-kala-blue';
 
 export default function ProductList() {
     const filters = readFilters(usePage().url);
@@ -84,13 +84,13 @@ export default function ProductList() {
                     <div className="space-y-1">
                         <Link
                             href={home()}
-                            className="text-sm text-kala-blue hover:underline dark:text-blue-400"
+                            className="text-sm text-kala-blue hover:underline"
                         >
                             Trang chủ
                         </Link>
                         <h1
                             id="product-list"
-                            className="text-2xl font-semibold text-kala-navy dark:text-foreground"
+                            className="text-2xl font-semibold text-kala-navy"
                         >
                             {filters.category && tree.loading ? (
                                 <span className="inline-block h-7 w-48 animate-pulse rounded-md bg-primary/10" />
@@ -99,7 +99,7 @@ export default function ProductList() {
                             )}
                         </h1>
                         {pagination && (
-                            <p className="text-sm text-kala-muted dark:text-muted-foreground">
+                            <p className="text-sm text-kala-muted">
                                 {pagination.total} sản phẩm
                             </p>
                         )}

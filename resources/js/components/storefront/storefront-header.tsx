@@ -39,7 +39,7 @@ function HeaderIcon({
             type="button"
             aria-label={label}
             title={label}
-            className="relative inline-flex size-8 items-center justify-center rounded-full text-kala-navy transition-colors outline-none hover:bg-kala-field focus-visible:ring-2 focus-visible:ring-kala-blue sm:size-9 dark:text-foreground dark:hover:bg-muted"
+            className="relative inline-flex size-8 items-center justify-center rounded-full text-kala-navy transition-colors outline-none hover:bg-kala-field focus-visible:ring-2 focus-visible:ring-kala-blue sm:size-9"
         >
             <Icon className="size-5" strokeWidth={1.75} />
             {count !== undefined && count > 0 && (
@@ -55,7 +55,7 @@ function Logo() {
     return (
         <Link
             href={home()}
-            className="shrink-0 rounded text-2xl font-extrabold tracking-tight text-kala-navy outline-none focus-visible:ring-2 focus-visible:ring-kala-blue dark:text-foreground"
+            className="shrink-0 rounded text-2xl font-extrabold tracking-tight text-kala-navy outline-none focus-visible:ring-2 focus-visible:ring-kala-blue"
         >
             Kala
             <span className="ml-0.5 inline-block size-1.5 -translate-y-3 rounded-full bg-kala-blue" />
@@ -79,7 +79,7 @@ function SearchBox() {
                 <input
                     type="search"
                     placeholder="Tìm kiếm sản phẩm..."
-                    className="h-10 w-full rounded-full border border-kala-field-border bg-white pr-4 pl-10 text-sm text-kala-navy outline-none placeholder:text-kala-muted/80 focus-visible:border-kala-blue focus-visible:ring-4 focus-visible:ring-kala-blue-ring/40 dark:border-border dark:bg-muted dark:text-foreground"
+                    className="h-10 w-full rounded-full border border-kala-field-border bg-white pr-4 pl-10 text-sm text-kala-navy outline-none placeholder:text-kala-muted/80 focus-visible:border-kala-blue focus-visible:ring-4 focus-visible:ring-kala-blue-ring/40"
                 />
             </label>
         </form>
@@ -93,7 +93,7 @@ export function StorefrontHeader() {
     const isAdmin = auth.roles.includes('ADMIN');
 
     return (
-        <header className="sticky top-0 z-40 border-b border-kala-field-border/60 bg-white/95 backdrop-blur dark:border-border dark:bg-background/95">
+        <header className="sticky top-0 z-40 border-b border-kala-field-border/60 bg-white/95 backdrop-blur">
             <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3 sm:gap-x-6">
                 <Logo />
                 <SearchBox />
@@ -107,7 +107,7 @@ export function StorefrontHeader() {
                             <DropdownMenuTrigger asChild>
                                 <button
                                     type="button"
-                                    className="ml-1 flex items-center gap-2 rounded-full py-1 pr-2 pl-1 text-sm font-medium text-kala-navy outline-none hover:bg-kala-field focus-visible:ring-2 focus-visible:ring-kala-blue dark:text-foreground dark:hover:bg-muted"
+                                    className="ml-1 flex items-center gap-2 rounded-full py-1 pr-2 pl-1 text-sm font-medium text-kala-navy outline-none hover:bg-kala-field focus-visible:ring-2 focus-visible:ring-kala-blue"
                                 >
                                     <Avatar className="size-8">
                                         <AvatarImage
@@ -148,7 +148,7 @@ export function StorefrontHeader() {
                                 asChild
                                 variant="ghost"
                                 size="sm"
-                                className="hidden text-kala-navy sm:inline-flex dark:text-foreground"
+                                className="hidden text-kala-navy sm:inline-flex"
                             >
                                 <Link href={login()}>Đăng nhập</Link>
                             </Button>

@@ -39,7 +39,7 @@ export function BannerCarousel({ banners }: { banners: PublicBanner[] }) {
         <section
             aria-roledescription="carousel"
             aria-label="Banner khuyến mãi"
-            className="relative aspect-[3/1] overflow-hidden rounded-2xl bg-kala-panel dark:bg-muted"
+            className="relative aspect-[3/1] overflow-hidden rounded-2xl bg-kala-panel"
             onMouseEnter={() => setPaused(true)}
             onMouseLeave={() => setPaused(false)}
             onFocus={() => setPaused(true)}

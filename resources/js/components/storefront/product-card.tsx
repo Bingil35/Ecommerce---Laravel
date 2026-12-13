@@ -18,7 +18,7 @@ export function ProductCard({ product }: { product: PublicProduct }) {
     const discount = discountPercent(product.price, product.comparePrice);
 
     return (
-        <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-kala-field-border/70 bg-white transition-shadow hover:shadow-md dark:border-border dark:bg-card">
+        <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-kala-field-border/70 bg-white transition-shadow hover:shadow-md">
             <div className="relative aspect-square bg-muted">
                 {product.thumbnailUrl ? (
                     <img
@@ -50,7 +50,7 @@ export function ProductCard({ product }: { product: PublicProduct }) {
                 )}
             </div>
             <div className="flex flex-1 flex-col gap-2 p-2.5 sm:p-3">
-                <h3 className="line-clamp-2 min-h-10 text-[13px] leading-5 text-kala-navy sm:text-sm dark:text-foreground">
+                <h3 className="line-clamp-2 min-h-10 text-[13px] leading-5 text-kala-navy sm:text-sm">
                     <Link
                         href={productHref(product)}
                         className="outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-kala-blue"
@@ -59,7 +59,7 @@ export function ProductCard({ product }: { product: PublicProduct }) {
                     </Link>
                 </h3>
                 <p className="flex flex-wrap items-baseline gap-x-1 whitespace-nowrap">
-                    <span className="text-sm font-bold text-kala-blue dark:text-blue-400">
+                    <span className="text-sm font-bold text-kala-blue">
                         {formatPrice(product.price)}
                     </span>
                     {discount !== null && product.comparePrice && (
@@ -68,7 +68,7 @@ export function ProductCard({ product }: { product: PublicProduct }) {
                         </del>
                     )}
                 </p>
-                <div className="mt-auto flex items-center justify-between gap-1 text-[11px] whitespace-nowrap text-kala-muted dark:text-muted-foreground">
+                <div className="mt-auto flex items-center justify-between gap-1 text-[11px] whitespace-nowrap text-kala-muted">
                     {product.ratingCount > 0 ? (
                         <span className="flex items-center gap-1">
                             <Star className="size-3 fill-amber-400 text-amber-400" />
@@ -93,7 +93,7 @@ export function ProductCardSkeleton() {
     return (
         <div
             aria-hidden
-            className="overflow-hidden rounded-xl border border-kala-field-border/70 bg-white dark:border-border dark:bg-card"
+            className="overflow-hidden rounded-xl border border-kala-field-border/70 bg-white"
         >
             <Skeleton className="aspect-square rounded-none" />
             <div className="space-y-2 p-3">

@@ -28,6 +28,18 @@ class StorefrontPagesTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->component('storefront/products'));
     }
 
+    public function test_storefront_is_always_light_while_other_pages_follow_the_appearance_cookie(): void
+    {
+        foreach (['/', '/san-pham'] as $url) {
+            $html = $this->withUnencryptedCookie('appearance', 'dark')->get($url)->assertOk()->getContent();
+            $this->assertStringContainsString('data-light-only', $html);
+            $this->assertStringNotContainsString('class="dark"', $html);
+        }
+
+        $this->withUnencryptedCookie('appearance', 'dark')->get('/dieu-khoan-su-dung')
+            ->assertOk()->assertSee('class="dark"', false)->assertDontSee('data-light-only', false);
+    }
+
     public function test_header_receives_the_signed_in_user(): void
     {
         $user = User::factory()->create(['name' => 'admin1']);

@@ -19,7 +19,7 @@ export function CategoryStrip({
                         href={products({ query: { category: category.slug } })}
                         className="group flex flex-col items-center gap-2 rounded-xl p-1 text-center outline-none focus-visible:ring-2 focus-visible:ring-kala-blue"
                     >
-                        <span className="flex size-[72px] items-center justify-center overflow-hidden rounded-xl border border-kala-field-border bg-white p-1.5 shadow-sm transition-shadow group-hover:shadow-md dark:border-border dark:bg-card">
+                        <span className="flex size-[72px] items-center justify-center overflow-hidden rounded-xl border border-kala-field-border bg-white p-1.5 shadow-sm transition-shadow group-hover:shadow-md">
                             {category.imageUrl ? (
                                 <img
                                     src={category.imageUrl}
@@ -35,7 +35,7 @@ export function CategoryStrip({
                                 </span>
                             )}
                         </span>
-                        <span className="line-clamp-2 text-sm text-kala-navy group-hover:text-kala-blue dark:text-foreground">
+                        <span className="line-clamp-2 text-sm text-kala-navy group-hover:text-kala-blue">
                             {category.name}
                         </span>
                     </Link>

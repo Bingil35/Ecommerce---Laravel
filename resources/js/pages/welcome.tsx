@@ -74,7 +74,7 @@ function HomeContent({ data }: { data: PublicHome }) {
                                 href={products({
                                     query: featured ? { featured: 1 } : {},
                                 })}
-                                className="flex shrink-0 items-center gap-1 rounded text-sm font-medium text-kala-blue outline-none hover:underline focus-visible:ring-2 focus-visible:ring-kala-blue dark:text-blue-400"
+                                className="flex shrink-0 items-center gap-1 rounded text-sm font-medium text-kala-blue outline-none hover:underline focus-visible:ring-2 focus-visible:ring-kala-blue"
                             >
                                 Xem tất cả
                                 <ArrowRight className="size-4" />

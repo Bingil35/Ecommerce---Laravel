@@ -15,12 +15,10 @@ export function LoadError({
     return (
         <div
             role="alert"
-            className="flex flex-col items-center gap-3 rounded-xl border border-kala-field-border bg-white px-6 py-12 text-center dark:border-border dark:bg-card"
+            className="flex flex-col items-center gap-3 rounded-xl border border-kala-field-border bg-white px-6 py-12 text-center"
         >
             <CircleAlert className="size-9 text-red-500" />
-            <p className="text-sm text-kala-navy dark:text-foreground">
-                {message}
-            </p>
+            <p className="text-sm text-kala-navy">{message}</p>
             <div className="flex gap-2">
                 {onRetry && (
                     <Button
@@ -44,7 +42,7 @@ export function LoadError({
 
 export function EmptyState({ message }: { message: string }) {
     return (
-        <p className="rounded-xl border border-dashed border-kala-field-border bg-white/60 px-6 py-10 text-center text-sm text-kala-muted dark:border-border dark:bg-card dark:text-muted-foreground">
+        <p className="rounded-xl border border-dashed border-kala-field-border bg-white/60 px-6 py-10 text-center text-sm text-kala-muted">
             {message}
         </p>
     );
