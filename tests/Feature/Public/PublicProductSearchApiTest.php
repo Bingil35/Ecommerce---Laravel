@@ -135,7 +135,9 @@ class PublicProductSearchApiTest extends TestCase
     public static function sorts(): array
     {
         return [
-            'mặc định' => ['', ['e', 'd', 'c', 'b', 'a']],
+            // Mặc định là relevance: giá thấp nhất tăng dần.
+            'mặc định' => ['', ['c', 'a', 'b', 'd', 'e']],
+            'relevance' => ['relevance', ['c', 'a', 'b', 'd', 'e']],
             'newest' => ['newest', ['e', 'd', 'c', 'b', 'a']],
             'price_asc' => ['price_asc', ['c', 'a', 'b', 'd', 'e']],
             'price_desc' => ['price_desc', ['e', 'd', 'b', 'a', 'c']],
@@ -233,5 +235,78 @@ class PublicProductSearchApiTest extends TestCase
         $this->assertSame([], array_values(array_intersect($forbidden, array_keys($item))));
         $this->assertSame(['id', 'name', 'slug'], array_keys($item['shop']));
         $this->assertSame(7, $item['availableStock']);
+    }
+
+    public function test_relevance_is_the_default_and_ignores_the_keyword_score(): void
+    {
+        $this->product($this->shop, 'dat', ['name' => 'Áo khoác'], [['price' => 300]]);
+        $this->product($this->shop, 're', ['name' => 'Áo khoác áo'], [['price' => 100]]);
+        $this->product($this->shop, 'vua', ['name' => 'Quần'], [['price' => 200]]);
+
+        $this->assertSame(['re', 'vua', 'dat'], $this->slugs($this->getJson('/api/public/products')));
+        $this->assertSame(['re', 'vua', 'dat'], $this->slugs($this->api('products?sort=relevance')));
+        $this->assertSame(['re', 'dat'], $this->slugs($this->api('products?sort=relevance&q='.rawurlencode('khoác'))));
+    }
+
+    public function test_shop_province_filter_trims_and_combines_with_other_filters(): void
+    {
+        $this->shop->forceFill(['address_province' => '  Hà Nội '])->save();
+        $hcm = $this->openShop(['slug' => 'shop-hcm', 'address_province' => 'TP Hồ Chí Minh']);
+        $pending = Shop::factory()->create(['slug' => 'shop-cho', 'address_province' => 'Hà Nội']);
+        $category = $this->category('ao');
+        $this->product($this->shop, 'hn-re', ['category_id' => $category], [['price' => 50]]);
+        $this->product($this->shop, 'hn-dat', ['category_id' => $category], [['price' => 500]]);
+        $this->product($this->shop, 'hn-khac');
+        $this->product($hcm, 'hcm', ['category_id' => $category]);
+        $this->product($pending, 'cho-duyet', ['category_id' => $category]);
+
+        $this->assertSame(['hn-khac', 'hn-dat', 'hn-re'], $this->slugs($this->api('products?shopProvince='.rawurlencode('  Hà Nội  '))));
+        $this->assertSame(['hn-dat'], $this->slugs($this->api('products?shopProvince='.rawurlencode('Hà Nội').'&category=ao&priceMin=100')));
+        $this->assertSame(['hcm'], $this->slugs($this->api('products?shopProvince='.rawurlencode('TP Hồ Chí Minh'))));
+        $this->assertSame([], $this->slugs($this->api('products?shopProvince='.rawurlencode('Đà Nẵng'))));
+        $this->api('products?shopProvince=')->assertOk()->assertJsonPath('data.pagination.total', 4);
+        $this->api('products?shopProvince='.str_repeat('a', 101))->assertUnprocessable()->assertJsonValidationErrors('shopProvince');
+    }
+
+    public function test_available_stock_never_goes_negative_and_matches_in_stock(): void
+    {
+        $sat = $this->product($this->shop, 'sat-nut', variants: [['price' => 10], ['price' => 20], ['price' => 30, 'status' => 'INACTIVE']]);
+        $this->stock($sat, [[10, 9], [3, 5], [100, 0]]); // 1 + 0 (không âm) ; biến thể tắt bỏ qua
+        $het = $this->product($this->shop, 'het', variants: [['price' => 10]]);
+        $this->stock($het, [[4, 4]]);
+        $this->product($this->shop, 'chua-kho');
+
+        $items = collect($this->api('products')->json('data.items'))->pluck('availableStock', 'slug');
+        $this->assertSame(['chua-kho' => 0, 'het' => 0, 'sat-nut' => 1], $items->all());
+        $this->assertSame(['sat-nut'], $this->slugs($this->api('products?inStock=1')));
+        $this->assertSame(['chua-kho', 'het'], $this->slugs($this->api('products?inStock=0')));
+    }
+
+    public function test_shop_locations_count_open_shops_and_public_products_per_trimmed_province(): void
+    {
+        $this->shop->forceFill(['address_province' => 'Hà Nội'])->save();
+        $second = $this->openShop(['slug' => 'hn-2', 'address_province' => ' Hà Nội  ']);
+        $hcm = $this->openShop(['slug' => 'hcm', 'address_province' => 'TP Hồ Chí Minh']);
+        $this->openShop(['slug' => 'trong', 'address_province' => '   ']);
+        $this->openShop(['slug' => 'khong-tinh', 'address_province' => null]);
+        $this->openShop(['slug' => 'an-giang', 'address_province' => 'An Giang']);
+        Shop::factory()->create(['slug' => 'cho', 'address_province' => 'Đà Nẵng']);
+        $this->product($this->shop, 'a');
+        $this->product($second, 'b');
+        $this->product($second, 'nhap', ['status' => 'DRAFT']);
+        $this->product($second, 'khong-gia', variants: [['price' => 0]]);
+        $this->product($hcm, 'c');
+
+        $response = $this->api('shop-locations')->assertOk()->assertJsonPath('success', true);
+        $this->assertSame([
+            ['province' => 'An Giang', 'shopCount' => 1, 'productCount' => 0],
+            ['province' => 'Hà Nội', 'shopCount' => 2, 'productCount' => 2],
+            ['province' => 'TP Hồ Chí Minh', 'shopCount' => 1, 'productCount' => 1],
+        ], $response->json('data'));
+
+        foreach ($response->json('data') as $location) {
+            $this->api('products?shopProvince='.rawurlencode($location['province']))
+                ->assertJsonPath('data.pagination.total', $location['productCount']);
+        }
     }
 }
