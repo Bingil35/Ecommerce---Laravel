@@ -5,7 +5,6 @@ namespace Tests\Feature\Public;
 use App\Http\Requests\Shop\SaveShopRequest;
 use App\Models\Shop;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Public\Concerns\BuildsPublicCatalog;
 use Tests\TestCase;
@@ -25,16 +24,6 @@ class PublicProductSearchApiTest extends TestCase
     {
         parent::setUp();
         $this->shop = $this->openShop(['slug' => 'shop-mo']);
-    }
-
-    /** @param list<array{0: int, 1?: int, 2?: int}> $stock [quantity, reserved, sold] theo thứ tự sku của biến thể */
-    private function stock(string $product, array $stock): void
-    {
-        $variants = DB::table('product_variants')->where('product_id', $product)->orderBy('sku')->pluck('id');
-        foreach ($stock as $i => $row) {
-            $this->insertRow('inventories', ['variant_id' => $variants[$i], 'quantity' => $row[0],
-                'reserved_quantity' => $row[1] ?? 0, 'sold_quantity' => $row[2] ?? 0]);
-        }
     }
 
     // Từ khóa
