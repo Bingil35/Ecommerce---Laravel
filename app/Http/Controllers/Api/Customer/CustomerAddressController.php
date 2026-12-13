@@ -7,6 +7,7 @@ use App\Http\Requests\Customer\SaveCustomerAddressRequest;
 use App\Http\Resources\CustomerAddressResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\User;
+use App\Services\AdministrativeAddressCatalog;
 use App\Services\CustomerAddressService;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\JsonResponse;
@@ -15,6 +16,16 @@ use Illuminate\Http\Request;
 class CustomerAddressController extends Controller
 {
     public function __construct(private readonly CustomerAddressService $addresses) {}
+
+    public function provinces(AdministrativeAddressCatalog $catalog): JsonResponse
+    {
+        return ApiResponse::success('Lấy danh sách tỉnh/thành phố thành công.', $catalog->provinces());
+    }
+
+    public function wards(AdministrativeAddressCatalog $catalog, string $province): JsonResponse
+    {
+        return ApiResponse::success('Lấy danh sách xã/phường thành công.', $catalog->wards($province));
+    }
 
     public function index(Request $request, #[CurrentUser] User $user): JsonResponse
     {

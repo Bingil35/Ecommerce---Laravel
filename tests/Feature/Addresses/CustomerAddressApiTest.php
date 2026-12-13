@@ -7,7 +7,6 @@ use App\Models\UserAddress;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -21,40 +20,12 @@ class CustomerAddressApiTest extends TestCase
 
     private const URL = '/api/customer/addresses';
 
-    private bool $catalogAvailable = true;
-
     protected function setUp(): void
     {
         parent::setUp();
 
         Http::preventStrayRequests();
-        Http::fake(function (Request $request) {
-            if (! $this->catalogAvailable) {
-                return Http::response([], 503);
-            }
-
-            if (str_contains($request->url(), '/new-provinces/01/wards?')) {
-                return Http::response(['success' => true, 'data' => [
-                    ['code' => '00004', 'name' => 'Ba Đình', 'type' => 'Phường', 'province_code' => '01'],
-                    ['code' => '00008', 'name' => 'Ngọc Hà', 'type' => 'Phường', 'province_code' => '01'],
-                ]]);
-            }
-
-            if (str_contains($request->url(), '/new-provinces/79/wards?')) {
-                return Http::response(['success' => true, 'data' => [
-                    ['code' => '26734', 'name' => 'Sài Gòn', 'type' => 'Phường', 'province_code' => '79'],
-                ]]);
-            }
-
-            if (str_contains($request->url(), '/new-provinces?')) {
-                return Http::response(['success' => true, 'data' => [
-                    ['code' => '01', 'name' => 'Hà Nội'],
-                    ['code' => '79', 'name' => 'Hồ Chí Minh'],
-                ]]);
-            }
-
-            return Http::response([], 404);
-        });
+        Http::fake(['*' => Http::response([], 403)]);
     }
 
     public function test_the_first_address_is_default_and_uses_the_existing_json_contract(): void
@@ -135,7 +106,7 @@ class CustomerAddressApiTest extends TestCase
             ...$this->input(),
             'recipientName' => 'Người nhận mới',
             'provinceCity' => 'Tên giả', 'provinceCode' => '79',
-            'ward' => 'Tên giả', 'wardCode' => '26734',
+            'ward' => 'Tên giả', 'wardCode' => '26740',
             'isDefault' => false, 'is_default' => false,
             'userId' => $other->id, 'user_id' => $other->id, 'id' => (string) Str::uuid(),
         ])->assertOk()->assertJsonPath('data.id', $address->id)
@@ -167,7 +138,6 @@ class CustomerAddressApiTest extends TestCase
         $original = $this->address($owner, true);
         $selected = $this->address($owner);
         $other = $this->address($this->customer(), true);
-        $this->catalogAvailable = false;
 
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $this->actingAs($owner)->putJson(self::URL.'/'.$selected->id.'/default')
@@ -223,7 +193,12 @@ class CustomerAddressApiTest extends TestCase
 
         $id = (string) Str::uuid();
 
-        foreach ($this->operations($id) as [$method, $url]) {
+        $operations = [...$this->operations($id),
+            ['GET', self::URL.'/catalog/provinces'],
+            ['GET', self::URL.'/catalog/provinces/01/wards'],
+        ];
+
+        foreach ($operations as [$method, $url]) {
             if ($owner !== null) {
                 $this->actingAs($owner);
             }
@@ -394,31 +369,47 @@ class CustomerAddressApiTest extends TestCase
         return [[['provinceCode' => '99'], 'provinceCode'], [['provinceCode' => '79', 'wardCode' => '00004'], 'wardCode']];
     }
 
-    public function test_catalog_outage_cannot_partially_save_or_change_the_default(): void
+    public function test_a_cold_address_book_can_save_and_edit_without_the_external_catalog(): void
     {
         $owner = $this->customer();
-        $address = $this->address($owner, true);
-        $before = $address->getAttributes();
-        $this->catalogAvailable = false;
 
-        $this->actingAs($owner)->postJson(self::URL, [...$this->input(), 'isDefault' => true])->assertStatus(503);
-        $this->putJson(self::URL.'/'.$address->id, [...$this->input(), 'recipientName' => 'Changed'])->assertStatus(503);
-
-        $this->assertDatabaseCount('useraddresses', 1);
-        $this->assertSame($before, $address->refresh()->getAttributes());
-        $this->getJson(self::URL)->assertOk()->assertJsonCount(1, 'data');
-    }
-
-    public function test_valid_cached_catalog_data_can_be_used_during_an_outage(): void
-    {
-        $owner = $this->customer();
-        $response = $this->actingAs($owner)->postJson(self::URL, $this->input())->assertCreated();
-        $this->catalogAvailable = false;
+        $response = $this->actingAs($owner)->postJson(self::URL, $this->input())
+            ->assertCreated()->assertJsonPath('data.ward', 'Phường Ba Đình');
 
         $this->putJson(self::URL.'/'.$response->json('data.id'), [...$this->input(), 'recipientName' => 'Updated'])
             ->assertOk()->assertJsonPath('data.recipientName', 'Updated');
 
-        Http::assertSentCount(2);
+        Http::assertNothingSent();
+    }
+
+    public function test_editing_an_old_form_preserves_the_default_selected_in_another_tab(): void
+    {
+        $owner = $this->customer();
+        $address = $this->address($owner, true);
+        $selected = $this->address($owner);
+
+        $this->actingAs($owner)->getJson(self::URL.'/'.$address->id)->assertJsonPath('data.isDefault', true);
+        $this->putJson(self::URL.'/'.$selected->id.'/default')->assertOk();
+
+        $this->putJson(self::URL.'/'.$address->id, [...$this->input(), 'recipientName' => 'Changed', 'isDefault' => false])
+            ->assertOk()->assertJsonPath('data.isDefault', false)->assertJsonPath('data.recipientName', 'Changed');
+
+        $this->assertSame($selected->id, $owner->addresses()->where('is_default', true)->sole()->id);
+    }
+
+    public function test_catalog_endpoints_supply_the_same_codes_used_to_validate_saved_addresses(): void
+    {
+        $owner = $this->customer();
+        $this->actingAs($owner)->getJson(self::URL.'/catalog/provinces')->assertOk()
+            ->assertJsonCount(34, 'data')->assertJsonFragment(['code' => '01', 'name' => 'Hà Nội']);
+        $this->getJson(self::URL.'/catalog/provinces/01/wards')->assertOk()
+            ->assertJsonFragment(['code' => '00004', 'name' => 'Ba Đình', 'type' => 'Phường', 'province_code' => '01']);
+
+        $this->postJson(self::URL, $this->input())->assertCreated()->assertJsonPath('data.ward', 'Phường Ba Đình');
+        $this->getJson(self::URL.'/catalog/provinces/99/wards')->assertUnprocessable()->assertJsonValidationErrors('provinceCode');
+        $this->getJson(self::URL.'/catalog/provinces/not-a-code/wards')->assertNotFound();
+
+        Http::assertNothingSent();
     }
 
     public function test_a_cancelled_insert_rolls_back_clearing_the_previous_default(): void

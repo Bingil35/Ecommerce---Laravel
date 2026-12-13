@@ -2,95 +2,75 @@
 
 namespace App\Services;
 
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\RequestException;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\File;
 use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpKernel\Exception\HttpException;
-use UnexpectedValueException;
 
-/** Danh mục cùng nguồn với frontend tham khảo; chỉ gửi mã địa giới, không gửi địa chỉ khách hàng. */
+/**
+ * Danh mục được ghim phiên bản trong resources/data, dùng chung cho UI và validation.
+ *
+ * @phpstan-type Ward array{code: string, name: string, type: string}
+ * @phpstan-type Province array{code: string, name: string, wards: list<Ward>}
+ */
 class AdministrativeAddressCatalog
 {
-    private const API = 'https://www.tinhthanhpho.com/api/v1';
+    /** @var list<Province>|null */
+    private ?array $catalog = null;
+
+    /** @return list<array{code: string, name: string}> */
+    public function provinces(): array
+    {
+        return array_map(fn (array $province): array => [
+            'code' => $province['code'], 'name' => $province['name'],
+        ], $this->catalog());
+    }
+
+    /** @return list<array{code: string, name: string, type: string, province_code: string}> */
+    public function wards(string $provinceCode): array
+    {
+        return array_map(fn (array $ward): array => [
+            ...$ward, 'province_code' => $provinceCode,
+        ], $this->province($provinceCode)['wards']);
+    }
 
     /** @return array{province_city: string, ward: string} */
     public function resolve(string $provinceCode, string $wardCode): array
     {
-        $provinces = $this->names('new-provinces', 100);
-        $province = $provinces['code:'.$provinceCode] ?? null;
+        $province = $this->province($provinceCode);
 
-        if ($province === null) {
-            throw ValidationException::withMessages([
-                'provinceCode' => 'Tỉnh/thành phố không có trong danh mục hiện hành.',
-            ]);
+        foreach ($province['wards'] as $ward) {
+            if ($ward['code'] === $wardCode) {
+                return ['province_city' => $province['name'], 'ward' => $ward['type'].' '.$ward['name']];
+            }
         }
 
-        $wards = $this->names('new-provinces/'.$provinceCode.'/wards', 5000, $provinceCode);
-        $ward = $wards['code:'.$wardCode] ?? null;
-
-        if ($ward === null) {
-            throw ValidationException::withMessages([
-                'wardCode' => 'Xã/phường không thuộc tỉnh/thành phố đã chọn.',
-            ]);
-        }
-
-        return ['province_city' => $province, 'ward' => $ward];
+        throw ValidationException::withMessages([
+            'wardCode' => 'Xã/phường không thuộc tỉnh/thành phố đã chọn.',
+        ]);
     }
 
-    /** @return array<string, string> */
-    private function names(string $path, int $limit, ?string $provinceCode = null): array
+    /** @return Province */
+    private function province(string $code): array
     {
-        /** @var array<string, string> $names */
-        $names = Cache::remember('customer-addresses:catalog:v1:'.$path, now()->addDay(), function () use ($path, $limit, $provinceCode): array {
-            try {
-                $payload = Http::acceptJson()
-                    ->connectTimeout(3)
-                    ->timeout(8)
-                    ->get(self::API.'/'.$path, ['limit' => $limit])
-                    ->throw()
-                    ->json();
-
-                if (! is_array($payload) || ($payload['success'] ?? null) !== true
-                    || ! is_array($payload['data'] ?? null) || ! array_is_list($payload['data'])
-                    || $payload['data'] === []) {
-                    throw new UnexpectedValueException('Invalid administrative catalog response.');
-                }
-
-                $names = [];
-
-                foreach ($payload['data'] as $item) {
-                    if (! is_array($item) || ! is_string($item['code'] ?? null)
-                        || preg_match($provinceCode === null ? '/\A[0-9]{2}\z/' : '/\A[0-9]{5}\z/', $item['code']) !== 1
-                        || ! is_string($item['name'] ?? null) || trim($item['name']) === '') {
-                        throw new UnexpectedValueException('Invalid administrative catalog item.');
-                    }
-
-                    $name = trim($item['name']);
-
-                    if ($provinceCode !== null) {
-                        if (($item['province_code'] ?? null) !== $provinceCode
-                            || ! is_string($item['type'] ?? null) || trim($item['type']) === '') {
-                            throw new UnexpectedValueException('Invalid ward province or type.');
-                        }
-
-                        $name = trim($item['type']).' '.$name;
-                    }
-
-                    if (mb_strlen($name) > 255 || isset($names['code:'.$item['code']])) {
-                        throw new UnexpectedValueException('Invalid or duplicate administrative name.');
-                    }
-
-                    $names['code:'.$item['code']] = $name;
-                }
-
-                return $names;
-            } catch (ConnectionException|RequestException|UnexpectedValueException $exception) {
-                throw new HttpException(503, 'Không tải được danh mục tỉnh/thành, xã/phường. Vui lòng thử lại sau.', $exception);
+        foreach ($this->catalog() as $province) {
+            if ($province['code'] === $code) {
+                return $province;
             }
-        });
+        }
 
-        return $names;
+        throw ValidationException::withMessages([
+            'provinceCode' => 'Tỉnh/thành phố không có trong danh mục hiện hành.',
+        ]);
+    }
+
+    /** @return list<Province> */
+    private function catalog(): array
+    {
+        if ($this->catalog === null) {
+            /** @var array{provinces: list<Province>} $data */
+            $data = File::json(resource_path('data/vietnam-addresses.json'), JSON_THROW_ON_ERROR);
+            $this->catalog = $data['provinces'];
+        }
+
+        return $this->catalog;
     }
 }

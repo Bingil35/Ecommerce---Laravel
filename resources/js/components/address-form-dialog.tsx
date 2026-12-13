@@ -61,7 +61,8 @@ export default function AddressFormDialog({
         ward: address?.ward ?? '',
         wardCode: address?.wardCode ?? '',
         addressDetail: address?.addressDetail ?? '',
-        isDefault: address?.isDefault === true || firstAddress,
+        // Chỉ gửi true khi người dùng chủ động chọn, không gửi lại trạng thái lúc mở form.
+        isDefault: false,
     });
     const [errors, setErrors] = useState<AddressErrors>({});
     const [generalError, setGeneralError] = useState('');
@@ -74,6 +75,9 @@ export default function AddressFormDialog({
     const [provinceError, setProvinceError] = useState('');
     const [wardError, setWardError] = useState('');
     const [catalogAttempt, setCatalogAttempt] = useState(0);
+    const [openLocation, setOpenLocation] = useState<
+        'province' | 'ward' | null
+    >(null);
     const defaultLocked = address?.isDefault === true || firstAddress;
 
     useEffect(() => {
@@ -185,6 +189,10 @@ export default function AddressFormDialog({
                 className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border-slate-200 bg-white p-5 sm:max-w-xl sm:p-6 dark:border-slate-800 dark:bg-slate-900"
                 onEscapeKeyDown={(event) => {
                     if (savingRef.current) event.preventDefault();
+                    if (openLocation !== null) {
+                        event.preventDefault();
+                        setOpenLocation(null);
+                    }
                 }}
                 onInteractOutside={(event) => {
                     if (savingRef.current) event.preventDefault();
@@ -246,6 +254,10 @@ export default function AddressFormDialog({
                         <Label htmlFor="provinceCode">Tỉnh / thành phố</Label>
                         <AddressLocationSelect
                             id="provinceCode"
+                            open={openLocation === 'province'}
+                            onOpenChange={(open) =>
+                                setOpenLocation(open ? 'province' : null)
+                            }
                             value={form.provinceCode}
                             options={provinces.map((province) => ({
                                 value: province.code,
@@ -296,6 +308,10 @@ export default function AddressFormDialog({
                         <Label htmlFor="wardCode">Xã / phường / đặc khu</Label>
                         <AddressLocationSelect
                             id="wardCode"
+                            open={openLocation === 'ward'}
+                            onOpenChange={(open) =>
+                                setOpenLocation(open ? 'ward' : null)
+                            }
                             value={form.wardCode}
                             options={wards.map((ward) => ({
                                 value: ward.code,
@@ -391,7 +407,7 @@ export default function AddressFormDialog({
                         <div className="flex items-center gap-2">
                             <Checkbox
                                 id="isDefault"
-                                checked={form.isDefault}
+                                checked={defaultLocked || form.isDefault}
                                 disabled={saving || defaultLocked}
                                 onCheckedChange={(checked) =>
                                     setForm((current) => ({

@@ -40,7 +40,7 @@ function csrfToken(): string {
     return cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '';
 }
 
-async function request<T>(
+export async function requestAddressData<T>(
     url: string,
     method = 'GET',
     body?: AddressInput,
@@ -125,7 +125,12 @@ function addressHttpErrorMessage(status: number): string {
 
 export const customerAddresses = {
     async list(signal?: AbortSignal): Promise<CustomerAddress[]> {
-        const data = await request<unknown>(endpoint, 'GET', undefined, signal);
+        const data = await requestAddressData<unknown>(
+            endpoint,
+            'GET',
+            undefined,
+            signal,
+        );
         if (!Array.isArray(data)) {
             throw new AddressApiError(
                 'Không đọc được danh sách địa chỉ. Vui lòng thử tải lại.',
@@ -135,7 +140,7 @@ export const customerAddresses = {
     },
     async save(input: AddressInput, id?: string): Promise<CustomerAddress> {
         return decodeAddress(
-            await request<unknown>(
+            await requestAddressData<unknown>(
                 id ? `${endpoint}/${encodeURIComponent(id)}` : endpoint,
                 id ? 'PUT' : 'POST',
                 input,
@@ -143,10 +148,13 @@ export const customerAddresses = {
         );
     },
     remove: (id: string) =>
-        request<null>(`${endpoint}/${encodeURIComponent(id)}`, 'DELETE'),
+        requestAddressData<null>(
+            `${endpoint}/${encodeURIComponent(id)}`,
+            'DELETE',
+        ),
     async setDefault(id: string): Promise<CustomerAddress> {
         return decodeAddress(
-            await request<unknown>(
+            await requestAddressData<unknown>(
                 `${endpoint}/${encodeURIComponent(id)}/default`,
                 'PUT',
             ),

@@ -1,28 +1,21 @@
+import { requestAddressData } from '@/lib/customer-addresses';
 import type { AddressProvince, AddressWard } from '@/types/address';
 
-const endpoint = 'https://www.tinhthanhpho.com/api/v1/new-provinces';
+const endpoint = '/api/customer/addresses/catalog/provinces';
 let provincesRequest: Promise<AddressProvince[]> | undefined;
 const wardRequests = new Map<string, Promise<AddressWard[]>>();
 
 async function catalog(url: string): Promise<Record<string, unknown>[]> {
-    const response = await fetch(url, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(10000),
-    });
-    const payload: unknown = await response.json();
-    if (
-        !response.ok ||
-        typeof payload !== 'object' ||
-        payload === null ||
-        !('success' in payload) ||
-        payload.success !== true ||
-        !('data' in payload) ||
-        !Array.isArray(payload.data) ||
-        payload.data.length === 0
-    ) {
+    const payload = await requestAddressData<unknown>(
+        url,
+        'GET',
+        undefined,
+        AbortSignal.timeout(10000),
+    );
+    if (!Array.isArray(payload) || payload.length === 0) {
         throw new Error('Không tải được danh mục địa chỉ.');
     }
-    return payload.data.map((item: unknown) => {
+    return payload.map((item: unknown) => {
         if (
             typeof item !== 'object' ||
             item === null ||
@@ -37,7 +30,7 @@ async function catalog(url: string): Promise<Record<string, unknown>[]> {
 }
 
 export function getAddressProvinces(): Promise<AddressProvince[]> {
-    provincesRequest ??= catalog(`${endpoint}?limit=100`)
+    provincesRequest ??= catalog(endpoint)
         .then((items) =>
             items
                 .map((item) => ({
@@ -59,7 +52,7 @@ export function getAddressWards(provinceCode: string): Promise<AddressWard[]> {
     let request = wardRequests.get(provinceCode);
     if (!request) {
         request = catalog(
-            `${endpoint}/${encodeURIComponent(provinceCode)}/wards?limit=5000`,
+            `${endpoint}/${encodeURIComponent(provinceCode)}/wards`,
         )
             .then((items) =>
                 items

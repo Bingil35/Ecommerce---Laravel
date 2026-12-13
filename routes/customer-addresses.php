@@ -12,6 +12,8 @@ Route::middleware(['auth', 'active', 'verified', 'role:CUSTOMER'])
     ->prefix('api/customer/addresses')
     ->name('customer.addresses.')
     ->group(function () {
+        Route::get('catalog/provinces', [CustomerAddressController::class, 'provinces'])->name('provinces');
+        Route::get('catalog/provinces/{province}/wards', [CustomerAddressController::class, 'wards'])->where('province', '[0-9]{2}')->name('wards');
         Route::get('/', [CustomerAddressController::class, 'index'])->name('index');
         Route::post('/', [CustomerAddressController::class, 'store'])->name('store');
         Route::get('{address}', [CustomerAddressController::class, 'show'])->whereUuid('address')->name('show');

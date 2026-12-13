@@ -17,6 +17,8 @@ export default function AddressLocationSelect({
     value,
     options,
     onChange,
+    open,
+    onOpenChange,
     placeholder,
     disabled,
     invalid,
@@ -26,13 +28,14 @@ export default function AddressLocationSelect({
     value: string;
     options: Option[];
     onChange: (value: string) => void;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
     placeholder: string;
     disabled?: boolean;
     invalid?: boolean;
     describedBy?: string;
 }) {
     const listId = useId();
-    const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [activeIndex, setActiveIndex] = useState(0);
     const selected = options.find((option) => option.value === value);
@@ -47,11 +50,11 @@ export default function AddressLocationSelect({
     const startSearch = () => {
         setQuery('');
         setActiveIndex(0);
-        setOpen(true);
+        onOpenChange(true);
     };
     const select = (option: Option) => {
         onChange(option.value);
-        setOpen(false);
+        onOpenChange(false);
     };
 
     return (
@@ -59,7 +62,7 @@ export default function AddressLocationSelect({
             className="relative min-w-0"
             onBlur={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget))
-                    setOpen(false);
+                    onOpenChange(false);
             }}
         >
             <div className="relative">
@@ -89,13 +92,13 @@ export default function AddressLocationSelect({
                     onChange={(event) => {
                         setQuery(event.target.value);
                         setActiveIndex(0);
-                        setOpen(true);
+                        onOpenChange(true);
                     }}
                     onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
+                        if (event.key === 'Escape' && open) {
                             event.preventDefault();
                             event.stopPropagation();
-                            setOpen(false);
+                            onOpenChange(false);
                         }
                         if (
                             event.key === 'ArrowDown' ||
