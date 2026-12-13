@@ -3,6 +3,7 @@
 namespace Tests\Feature\Storefront;
 
 use App\Enums\ShopStatus;
+use App\Http\Requests\Storefront\SearchProductsRequest;
 use App\Models\Shop;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -267,7 +268,7 @@ class PublicStorefrontApiTest extends TestCase
         // Trang vượt phạm vi bị loại trước khi tính offset: không lỗi, không trả nhầm trang 1.
         foreach (['products', 'shops'] as $endpoint) {
             $this->api("$endpoint?page=".PHP_INT_MAX)->assertOk()->assertJsonPath('data.items', [])
-                ->assertJsonPath('data.pagination.page', PHP_INT_MAX)->assertJsonPath('data.pagination.lastPage', 1);
+                ->assertJsonPath('data.pagination.page', SearchProductsRequest::clampPage(PHP_INT_MAX))->assertJsonPath('data.pagination.lastPage', 1);
         }
         $this->api('products')->assertJsonPath('data.pagination', ['page' => 1, 'perPage' => 24, 'total' => 5, 'lastPage' => 1]);
         $this->api('products?perPage=48')->assertOk()->assertJsonPath('data.pagination.perPage', 48);

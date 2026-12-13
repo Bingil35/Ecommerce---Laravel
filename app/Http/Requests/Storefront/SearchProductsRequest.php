@@ -115,7 +115,16 @@ class SearchProductsRequest extends FormRequest
 
     public function page(): int
     {
-        return (int) $this->validated('page', 1);
+        return self::clampPage($this->validated('page', 1));
+    }
+
+    /**
+     * Trang đã qua rule integer có thể tới PHP_INT_MAX, khi đó offset (page - 1) * perPage tràn int và truy vấn lỗi 500.
+     * Kẹp về trang lớn nhất còn tính được offset: trang đó vốn đã rỗng nên kết quả không đổi.
+     */
+    public static function clampPage(mixed $page): int
+    {
+        return min((int) ($page ?? 1), intdiv(PHP_INT_MAX, self::MAX_PER_PAGE));
     }
 
     public function perPage(): int
