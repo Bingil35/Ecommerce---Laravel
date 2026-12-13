@@ -24,13 +24,13 @@ class StorefrontPagesTest extends TestCase
             ->missing('products')->missing('categories')->missing('banners'));
 
         // Slug sai do API trả 404 phía client; trang khung luôn mở được.
-        $this->get('/san-pham?category=khong-co&page=2')->assertOk()
+        $this->get('/products?category=khong-co&page=2')->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('storefront/products'));
     }
 
     public function test_storefront_is_always_light_while_other_pages_follow_the_appearance_cookie(): void
     {
-        foreach (['/', '/san-pham'] as $url) {
+        foreach (['/', '/products'] as $url) {
             $html = $this->withUnencryptedCookie('appearance', 'dark')->get($url)->assertOk()->getContent();
             $this->assertStringContainsString('data-light-only', $html);
             $this->assertStringNotContainsString('class="dark"', $html);

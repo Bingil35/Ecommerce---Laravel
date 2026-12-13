@@ -6,7 +6,7 @@ use App\Http\Controllers\StorefrontController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', StorefrontController::class)->name('home');
-Route::get('san-pham', [StorefrontController::class, 'products'])->name('products');
+Route::get('products', [StorefrontController::class, 'products'])->name('products');
 Route::get('product-media/{media}', ProductMediaController::class)->whereUuid('media')->name('product-media');
 
 // Công khai: phải đọc được khi chưa đăng nhập (liên kết từ form đăng ký).
