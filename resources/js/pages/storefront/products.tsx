@@ -2,8 +2,6 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
     CategoryBreadcrumb,
-    CategorySidebar,
-    CategorySidebarSkeleton,
     SubcategoryChips,
     categoryTrail,
 } from '@/components/storefront/category-nav';
@@ -24,7 +22,7 @@ import type { PublicCategory, PublicPage, PublicProduct } from '@/types';
 
 const PER_PAGE = 24;
 const FILTERS = ['category', 'shop', 'featured'] as const;
-const GRID = 'md:grid-cols-3 lg:grid-cols-4';
+const GRID = 'md:grid-cols-4 lg:grid-cols-5';
 
 type Filters = Partial<Record<(typeof FILTERS)[number] | 'page', string>>;
 
@@ -87,91 +85,74 @@ export default function ProductList() {
                         </p>
                     </header>
 
-                    <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-6">
-                        <aside className="hidden lg:block">
-                            {tree.loading && <CategorySidebarSkeleton />}
-                            {tree.data && (
-                                <CategorySidebar
-                                    tree={tree.data}
-                                    trail={trail}
-                                />
-                            )}
-                        </aside>
+                    <div className="space-y-4">
+                        <SubcategoryChips trail={trail} />
 
-                        <div className="space-y-4">
-                            <div className="lg:hidden">
-                                <SubcategoryChips trail={trail} />
-                            </div>
+                        {pagination && (
+                            <p className="text-sm text-kala-muted">
+                                {pagination.total} sản phẩm
+                            </p>
+                        )}
 
-                            {pagination && (
-                                <p className="text-sm text-kala-muted">
-                                    {pagination.total} sản phẩm
-                                </p>
-                            )}
+                        {list.loading && (
+                            <ProductGridSkeleton count={12} className={GRID} />
+                        )}
+                        {list.error && (
+                            <LoadError
+                                message={list.error.message}
+                                onRetry={
+                                    list.error.status === 404
+                                        ? undefined
+                                        : list.retry
+                                }
+                                showHome={list.error.status === 404}
+                            />
+                        )}
+                        {list.data && (
+                            <ProductGrid
+                                products={list.data.items}
+                                emptyMessage="Không có sản phẩm nào phù hợp."
+                                className={GRID}
+                            />
+                        )}
 
-                            {list.loading && (
-                                <ProductGridSkeleton
-                                    count={12}
-                                    className={GRID}
-                                />
-                            )}
-                            {list.error && (
-                                <LoadError
-                                    message={list.error.message}
-                                    onRetry={
-                                        list.error.status === 404
-                                            ? undefined
-                                            : list.retry
-                                    }
-                                    showHome={list.error.status === 404}
-                                />
-                            )}
-                            {list.data && (
-                                <ProductGrid
-                                    products={list.data.items}
-                                    emptyMessage="Không có sản phẩm nào phù hợp."
-                                    className={GRID}
-                                />
-                            )}
-
-                            {pagination && pagination.lastPage > 1 && (
-                                <nav
-                                    aria-label="Phân trang"
-                                    className="flex items-center justify-center gap-3 pt-2 text-sm"
-                                >
-                                    {page > 1 ? (
-                                        <Button
-                                            asChild
-                                            variant="outline"
-                                            size="sm"
-                                            className="rounded-full"
-                                        >
-                                            <Link href={pageHref(page - 1)}>
-                                                <ChevronLeft />
-                                                Trang trước
-                                            </Link>
-                                        </Button>
-                                    ) : null}
-                                    <span>
-                                        Trang {pagination.page} /{' '}
-                                        {pagination.lastPage}
-                                    </span>
-                                    {page < pagination.lastPage ? (
-                                        <Button
-                                            asChild
-                                            variant="outline"
-                                            size="sm"
-                                            className="rounded-full"
-                                        >
-                                            <Link href={pageHref(page + 1)}>
-                                                Trang sau
-                                                <ChevronRight />
-                                            </Link>
-                                        </Button>
-                                    ) : null}
-                                </nav>
-                            )}
-                        </div>
+                        {pagination && pagination.lastPage > 1 && (
+                            <nav
+                                aria-label="Phân trang"
+                                className="flex items-center justify-center gap-3 pt-2 text-sm"
+                            >
+                                {page > 1 ? (
+                                    <Button
+                                        asChild
+                                        variant="outline"
+                                        size="sm"
+                                        className="rounded-full"
+                                    >
+                                        <Link href={pageHref(page - 1)}>
+                                            <ChevronLeft />
+                                            Trang trước
+                                        </Link>
+                                    </Button>
+                                ) : null}
+                                <span>
+                                    Trang {pagination.page} /{' '}
+                                    {pagination.lastPage}
+                                </span>
+                                {page < pagination.lastPage ? (
+                                    <Button
+                                        asChild
+                                        variant="outline"
+                                        size="sm"
+                                        className="rounded-full"
+                                    >
+                                        <Link href={pageHref(page + 1)}>
+                                            Trang sau
+                                            <ChevronRight />
+                                        </Link>
+                                    </Button>
+                                ) : null}
+                            </nav>
+                        )}
                     </div>
                 </section>
             </StorefrontShell>

@@ -1,6 +1,5 @@
 import { Link } from '@inertiajs/react';
 import { Fragment } from 'react';
-import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { home, products } from '@/routes';
 import type { PublicCategory } from '@/types';
@@ -58,96 +57,6 @@ export function CategoryBreadcrumb({ trail }: { trail: PublicCategory[] }) {
                 ))}
             </ol>
         </nav>
-    );
-}
-
-const item =
-    'block rounded-lg px-3 py-1.5 text-sm outline-none hover:bg-kala-panel hover:text-kala-blue focus-visible:ring-2 focus-visible:ring-kala-blue';
-const active = 'bg-kala-panel font-semibold text-kala-blue';
-
-function TreeLevel({
-    nodes,
-    trail,
-    current,
-}: {
-    nodes: PublicCategory[];
-    trail: PublicCategory[];
-    current?: string;
-}) {
-    return (
-        <ul className="space-y-0.5">
-            {nodes.map((node) => {
-                const open = trail.some((t) => t.id === node.id);
-
-                return (
-                    <li key={node.id}>
-                        <Link
-                            href={categoryHref(node.slug)}
-                            aria-current={
-                                node.slug === current ? 'page' : undefined
-                            }
-                            className={cn(
-                                item,
-                                node.slug === current
-                                    ? active
-                                    : open
-                                      ? 'font-medium text-kala-navy'
-                                      : 'text-kala-muted',
-                            )}
-                        >
-                            {node.name}
-                        </Link>
-                        {open && node.children.length > 0 && (
-                            <div className="mt-0.5 ml-3 border-l border-kala-field-border pl-2">
-                                <TreeLevel
-                                    nodes={node.children}
-                                    trail={trail}
-                                    current={current}
-                                />
-                            </div>
-                        )}
-                    </li>
-                );
-            })}
-        </ul>
-    );
-}
-
-/** Cây danh mục bên trái (desktop): mở các nhánh trên đường tới danh mục đang xem. */
-export function CategorySidebar({
-    tree,
-    trail,
-}: {
-    tree: PublicCategory[];
-    trail: PublicCategory[];
-}) {
-    const current = trail.at(-1)?.slug;
-
-    return (
-        <nav aria-label="Danh mục sản phẩm" className="space-y-2">
-            <h2 className="px-3 text-sm font-semibold text-kala-navy">
-                Danh mục
-            </h2>
-            <Link
-                href={categoryHref()}
-                aria-current={current ? undefined : 'page'}
-                className={cn(item, current ? 'text-kala-muted' : active)}
-            >
-                Tất cả sản phẩm
-            </Link>
-            <TreeLevel nodes={tree} trail={trail} current={current} />
-        </nav>
-    );
-}
-
-export function CategorySidebarSkeleton() {
-    return (
-        <div className="space-y-3 px-3" aria-hidden>
-            <Skeleton className="h-4 w-20" />
-            {Array.from({ length: 5 }, (_, i) => (
-                <Skeleton key={i} className="h-4 w-32" />
-            ))}
-        </div>
     );
 }
 
