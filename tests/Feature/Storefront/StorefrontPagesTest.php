@@ -1,0 +1,39 @@
+<?php
+
+namespace Tests\Feature\Storefront;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class StorefrontPagesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+    }
+
+    public function test_guests_can_open_home_and_product_list_without_server_side_catalog_props(): void
+    {
+        $this->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('welcome')->where('auth.user', null)
+            ->missing('products')->missing('categories')->missing('banners'));
+
+        // Slug sai do API trả 404 phía client; trang khung luôn mở được.
+        $this->get('/san-pham?category=khong-co&page=2')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('storefront/products'));
+    }
+
+    public function test_header_receives_the_signed_in_user(): void
+    {
+        $user = User::factory()->create(['name' => 'admin1']);
+        $user->assignRole('ADMIN');
+
+        $this->actingAs($user)->get('/')->assertInertia(fn (Assert $page) => $page
+            ->where('auth.user.name', 'admin1')->where('auth.roles', ['ADMIN']));
+    }
+}

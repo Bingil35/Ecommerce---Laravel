@@ -98,11 +98,12 @@ class ProductManagementTest extends TestCase
         $this->assertDatabaseCount('inventory_movements', 2);
         $this->patchJson("$root/$id/status", ['status' => 'ACTIVE'])->assertUnprocessable();
         $this->patchJson("/admin/product-reviews/$id", ['status' => 'ACTIVE', 'revision' => 1])->assertForbidden();
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
+        $this->getJson('/api/public/products')->assertJsonCount(0, 'data.items');
         $this->actingAs($this->admin)->get('/admin/product-reviews')->assertInertia(fn (Assert $page) => $page->where('products.data.0.id', $id));
         $this->get("/admin/product-reviews/$id")->assertInertia(fn (Assert $page) => $page->where('review', true));
         $this->patch("/admin/product-reviews/$id", ['status' => 'ACTIVE', 'revision' => 1])->assertSessionHasNoErrors();
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->where('products.data.0.id', $id)->where("prices.$id.price", 123.45));
+        $this->getJson('/api/public/products')->assertJsonPath('data.items.0.id', $id)->assertJsonPath('data.items.0.price', '123.45')
+            ->assertJsonPath('data.items.0.comparePrice', '150.00');
         $this->actingAs($this->owner);
         foreach (['INACTIVE', 'ACTIVE'] as $target) {
             $this->patch("$root/$id/status", ['status' => $target])->assertSessionHasNoErrors();
@@ -132,7 +133,7 @@ class ProductManagementTest extends TestCase
         $data['variants'][] = $this->data()['variants'][1];
         $this->put("$root/$id", $data)->assertSessionHasNoErrors();
         $this->assertSame(2, DB::table('product_variants')->where('product_id', $id)->where('sku', 'DM')->count());
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
+        $this->getJson('/api/public/products')->assertJsonCount(0, 'data.items');
         $this->delete("$root/$id")->assertRedirect()->assertSessionHasNoErrors();
         foreach (['product_options', 'product_option_values', 'variant_option_values'] as $table) {
             $this->assertDatabaseCount($table, 0);
@@ -308,7 +309,7 @@ class ProductManagementTest extends TestCase
         $this->actingAs($other)->get("/product-media/$a->id")->assertNotFound();
         $this->post($root, [...$this->data('steal'), 'media' => [['id' => $a->id]], 'cover' => 0])->assertNotFound();
         $this->actingAs($this->admin)->patch("/admin/product-reviews/$id", ['revision' => 1, 'status' => 'ACTIVE'])->assertSessionHasNoErrors();
-        $this->actingAs($other)->get('/')->assertInertia(fn (Assert $page) => $page->where("covers.$id", $b->id));
+        $this->actingAs($other)->getJson('/api/public/products')->assertJsonPath('data.items.0.thumbnailUrl', "/product-media/$b->id");
         $this->get("/product-media/$b->id")->assertOk();
         $this->actingAs($this->owner);
         $data = [...$this->edit($id), 'media' => [['id' => $b->id], ['id' => $a->id]], 'cover' => 1];
