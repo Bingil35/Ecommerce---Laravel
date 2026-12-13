@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { UserMenuContent } from '@/components/user-menu-content';
 import { useInitials } from '@/hooks/use-initials';
-import { dashboard, home, login, register } from '@/routes';
+import { home, login, register } from '@/routes';
 import { index as catalog } from '@/routes/admin/catalog';
 
 // Thông báo, chat, giỏ hàng, yêu thích thuộc story khác: chưa có API nên chưa truyền count.
@@ -125,18 +125,20 @@ export function StorefrontHeader() {
                                 </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-56">
-                                <DropdownMenuItem asChild>
-                                    <Link
-                                        href={isAdmin ? catalog() : dashboard()}
-                                        className="block w-full cursor-pointer"
-                                    >
-                                        <LayoutGrid className="mr-2" />
-                                        {isAdmin
-                                            ? 'Quản lý nội dung'
-                                            : 'Bảng điều khiển'}
-                                    </Link>
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
+                                {isAdmin && (
+                                    <>
+                                        <DropdownMenuItem asChild>
+                                            <Link
+                                                href={catalog()}
+                                                className="block w-full cursor-pointer"
+                                            >
+                                                <LayoutGrid className="mr-2" />
+                                                Quản lý nội dung
+                                            </Link>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                    </>
+                                )}
                                 <UserMenuContent user={user} />
                             </DropdownMenuContent>
                         </DropdownMenu>
