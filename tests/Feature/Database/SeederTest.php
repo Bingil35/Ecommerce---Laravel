@@ -6,7 +6,10 @@ use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\RoleSeeder;
+use Database\Seeders\StorefrontDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class SeederTest extends TestCase
@@ -35,5 +38,31 @@ class SeederTest extends TestCase
             ['CUSTOMER'],
             User::where('email', 'test@example.com')->first()->roles()->pluck('name')->all(),
         );
+    }
+
+    public function test_storefront_demo_seeder_fills_the_home_page_and_can_run_twice(): void
+    {
+        Storage::fake('public');
+        $this->seed(StorefrontDemoSeeder::class);
+        $this->seed(StorefrontDemoSeeder::class);
+
+        $this->assertSame(1, User::where('email', StorefrontDemoSeeder::OWNER_EMAIL)->count());
+        $this->assertSame(['SHOP_OWNER'], User::where('email', StorefrontDemoSeeder::OWNER_EMAIL)->first()->roles()->pluck('name')->all());
+        $this->assertSame([1, 3, 6, 6], [
+            DB::table('systembanners')->count(), DB::table('categories')->count(),
+            DB::table('products')->count(), DB::table('product_variants')->count(),
+        ]);
+        Storage::disk('public')->assertExists(['demo/banner-tu-hao-trong-tim.png', 'demo/category-dien-tu.png']);
+
+        $home = $this->getJson('/api/public/home')->assertOk();
+        $this->assertSame(['Học Tập', 'Mỹ Phẩm', 'Điện tử'], array_column($home->json('data.categories'), 'name'));
+        $home->assertJsonCount(1, 'data.banners')->assertJsonCount(6, 'data.featuredProducts')
+            ->assertJsonPath('data.banners.0.imageUrl', '/storage/demo/banner-tu-hao-trong-tim.png')
+            ->assertJsonPath('data.featuredProducts.0.name', 'Samsung Galaxy A56 5G')
+            ->assertJsonPath('data.featuredProducts.0.price', '500000.00')
+            ->assertJsonPath('data.featuredProducts.0.comparePrice', '600000.00')
+            ->assertJsonPath('data.featuredProducts.0.ratingCount', 156)
+            ->assertJsonPath('data.featuredProducts.0.availableStock', 100)
+            ->assertJsonPath('data.featuredProducts.5.availableStock', 200);
     }
 }
