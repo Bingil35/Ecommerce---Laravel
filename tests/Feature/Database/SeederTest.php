@@ -60,7 +60,7 @@ class SeederTest extends TestCase
 
         $this->assertSame(1, User::where('email', StorefrontDemoSeeder::OWNER_EMAIL)->count());
         $this->assertSame(['SHOP_OWNER'], User::where('email', StorefrontDemoSeeder::OWNER_EMAIL)->first()->roles()->pluck('name')->all());
-        $this->assertSame([1, 3, 6, 6], [
+        $this->assertSame([1, 9, 6, 6], [
             DB::table('systembanners')->count(), DB::table('categories')->count(),
             DB::table('products')->count(), DB::table('product_variants')->count(),
         ]);
@@ -75,6 +75,11 @@ class SeederTest extends TestCase
             ->assertJsonPath('data.featuredProducts.0.comparePrice', '600000.00')
             ->assertJsonPath('data.featuredProducts.0.ratingCount', 156)
             ->assertJsonPath('data.featuredProducts.0.availableStock', 100)
-            ->assertJsonPath('data.featuredProducts.5.availableStock', 200);
+            ->assertJsonPath('data.featuredProducts.5.availableStock', 200)
+            ->assertJsonPath('data.categories.2.children.0.name', 'Điện thoại')
+            ->assertJsonPath('data.featuredProducts.0.category.slug', 'dien-thoai');
+
+        $this->getJson('/api/public/products?category=dien-tu')->assertOk()->assertJsonPath('data.pagination.total', 3);
+        $this->getJson('/api/public/products?category=laptop')->assertOk()->assertJsonPath('data.pagination.total', 1);
     }
 }

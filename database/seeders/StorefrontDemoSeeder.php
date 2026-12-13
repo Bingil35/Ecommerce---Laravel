@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
- * Dữ liệu mẫu cho trang chủ (SCRUM-70): một shop, banner, 3 danh mục và 6 sản phẩm nổi bật.
+ * Dữ liệu mẫu cho trang chủ (SCRUM-70): một shop, banner, 3 danh mục gốc kèm danh mục con và 6 sản phẩm nổi bật.
  *
  * php artisan db:seed --class=StorefrontDemoSeeder
  *
@@ -30,14 +30,21 @@ class StorefrontDemoSeeder extends Seeder
         'dien-tu' => 'Điện tử',
     ];
 
+    /** Danh mục con theo slug cha. */
+    private const CHILDREN = [
+        'hoc-tap' => ['sach' => 'Sách', 'dung-cu-hoc-tap' => 'Dụng cụ học tập'],
+        'my-pham' => ['cham-soc-da' => 'Chăm sóc da', 'trang-diem' => 'Trang điểm'],
+        'dien-tu' => ['dien-thoai' => 'Điện thoại', 'laptop' => 'Laptop'],
+    ];
+
     /** Tên, danh mục, giá bán, giá gốc, điểm, lượt đánh giá, tồn kho; phần tử đầu là mới nhất. */
     private const PRODUCTS = [
-        ['Samsung Galaxy A56 5G', 'dien-tu', 500000, 600000, 4.8, 156, 100],
-        ['Apple iPhone 16 128GB', 'dien-tu', 400000, 480000, 4.9, 203, 100],
-        ['Laptop ASUS Vivobook 15', 'dien-tu', 600000, 720000, 4.7, 98, 100],
-        ['Kem chống nắng SPF50', 'my-pham', 160000, 190000, 4.6, 67, 200],
-        ['Serum Vitamin C 30ml', 'my-pham', 180000, 220000, 4.8, 125, 200],
-        ['Son môi Matte đỏ', 'my-pham', 150000, 180000, 4.7, 89, 200],
+        ['Samsung Galaxy A56 5G', 'dien-thoai', 500000, 600000, 4.8, 156, 100],
+        ['Apple iPhone 16 128GB', 'dien-thoai', 400000, 480000, 4.9, 203, 100],
+        ['Laptop ASUS Vivobook 15', 'laptop', 600000, 720000, 4.7, 98, 100],
+        ['Kem chống nắng SPF50', 'cham-soc-da', 160000, 190000, 4.6, 67, 200],
+        ['Serum Vitamin C 30ml', 'cham-soc-da', 180000, 220000, 4.8, 125, 200],
+        ['Son môi Matte đỏ', 'trang-diem', 150000, 180000, 4.7, 89, 200],
     ];
 
     public function __construct(private Stock $stock) {}
@@ -96,18 +103,26 @@ class StorefrontDemoSeeder extends Seeder
     {
         $ids = [];
         foreach (array_keys(self::CATEGORIES) as $order => $slug) {
-            $ids[$slug] = DB::table('categories')->where('slug', $slug)->value('id') ?? $this->insertCategory($slug, $order);
+            $parent = $ids[$slug] = $this->category($slug, self::CATEGORIES[$slug], $order, null, $this->image("category-$slug.png"));
+            foreach (array_keys(self::CHILDREN[$slug]) as $childOrder => $child) {
+                $ids[$child] = $this->category($child, self::CHILDREN[$slug][$child], $childOrder, $parent, null);
+            }
         }
 
         return $ids;
     }
 
-    private function insertCategory(string $slug, int $order): string
+    private function category(string $slug, string $name, int $order, ?string $parent, ?string $image): string
     {
+        $id = DB::table('categories')->where('slug', $slug)->value('id');
+        if ($id !== null) {
+            return $id;
+        }
+
         $id = (string) Str::uuid();
         DB::table('categories')->insert([
-            'id' => $id, 'slug' => $slug, 'name' => self::CATEGORIES[$slug], 'status' => 'ACTIVE', 'sort_order' => $order,
-            'image_url' => $this->image("category-$slug.png"), 'created_at' => now(), 'updated_at' => now(),
+            'id' => $id, 'parent_id' => $parent, 'slug' => $slug, 'name' => $name, 'status' => 'ACTIVE',
+            'sort_order' => $order, 'image_url' => $image, 'created_at' => now(), 'updated_at' => now(),
         ]);
 
         return $id;
@@ -119,6 +134,10 @@ class StorefrontDemoSeeder extends Seeder
         foreach (self::PRODUCTS as $i => [$name, $category, $price, $compare, $rating, $count, $quantity]) {
             $slug = Str::slug($name);
             if (DB::table('products')->where('slug', $slug)->exists()) {
+                // Bản seed cũ gắn sản phẩm vào danh mục gốc.
+                DB::table('products')->where('shop_id', $shop->id)->where('slug', $slug)
+                    ->update(['category_id' => $categories[$category]]);
+
                 continue;
             }
 
