@@ -1,0 +1,120 @@
+<?php
+
+namespace App\Http\Requests\Storefront;
+
+use App\Services\Storefront\ProductSearch;
+use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Foundation\Http\FormRequest;
+
+/**
+ * Tham số tìm kiếm, lọc, sắp xếp và phân trang của GET /api/public/products (SCRUM-75).
+ *
+ * Tên tham số dùng camelCase như perPage có sẵn, để khớp với frontend React.
+ *
+ * @phpstan-import-type SearchFilters from ProductSearch
+ */
+class SearchProductsRequest extends FormRequest
+{
+    public const PER_PAGE = 24;
+
+    public const MAX_PER_PAGE = 48;
+
+    public const SORTS = ['newest', 'price_asc', 'price_desc', 'name_asc', 'name_desc', 'rating_desc', 'best_selling'];
+
+    /** Giới hạn của DECIMAL(18,2). */
+    private const MAX_PRICE = 9999999999999999;
+
+    private const BOOLEAN = 'in:true,false,1,0';
+
+    /** API công khai, không cần đăng nhập. */
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /** @return array<string, list<string>> */
+    public static function pageRules(): array
+    {
+        return [
+            'page' => ['nullable', 'integer', 'min:1'],
+            'perPage' => ['nullable', 'integer', 'between:1,'.self::MAX_PER_PAGE],
+        ];
+    }
+
+    /** @return array<string, list<string>> */
+    public function rules(): array
+    {
+        return [
+            'q' => ['nullable', 'string', 'max:100'],
+            'category' => ['nullable', 'string', 'max:255'],
+            // Nhiều thương hiệu phân tách bằng dấu phẩy: brand=sen,an-phuoc (slug không chứa dấu phẩy).
+            'brand' => ['nullable', 'string', 'max:1000'],
+            'shop' => ['nullable', 'string', 'max:255'],
+            'priceMin' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_PRICE],
+            'priceMax' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_PRICE],
+            'ratingMin' => ['nullable', 'numeric', 'between:0,5'],
+            'inStock' => ['nullable', self::BOOLEAN],
+            'featured' => ['nullable', self::BOOLEAN],
+            'sort' => ['nullable', 'in:'.implode(',', self::SORTS)],
+            ...self::pageRules(),
+        ];
+    }
+
+    /** @return list<callable(Validator): void> */
+    public function after(): array
+    {
+        return [function (Validator $validator): void {
+            $min = $this->input('priceMin');
+            $max = $this->input('priceMax');
+            if (is_numeric($min) && is_numeric($max) && (float) $min > (float) $max && ! $validator->errors()->has('priceMax')) {
+                $validator->errors()->add('priceMax', 'Giá tối đa phải lớn hơn hoặc bằng giá tối thiểu.');
+            }
+        }];
+    }
+
+    /** @return array<string, string> */
+    public function attributes(): array
+    {
+        return [
+            'q' => 'từ khóa', 'category' => 'danh mục', 'brand' => 'thương hiệu', 'shop' => 'cửa hàng',
+            'priceMin' => 'giá tối thiểu', 'priceMax' => 'giá tối đa', 'ratingMin' => 'đánh giá tối thiểu',
+            'inStock' => 'còn hàng', 'featured' => 'nổi bật', 'sort' => 'sắp xếp', 'page' => 'trang', 'perPage' => 'số mục mỗi trang',
+        ];
+    }
+
+    /**
+     * Bộ lọc đã chuẩn hóa; giá trị rỗng nghĩa là không lọc.
+     *
+     * @return SearchFilters
+     */
+    public function filters(): array
+    {
+        $data = $this->validated();
+        $split = fn (?string $value, string $pattern): array => array_values(array_unique(
+            preg_split($pattern, trim((string) $value), -1, PREG_SPLIT_NO_EMPTY) ?: []));
+        $bool = fn (string $key): ?bool => isset($data[$key]) ? filter_var($data[$key], FILTER_VALIDATE_BOOLEAN) : null;
+
+        return [
+            'q' => $split($data['q'] ?? null, '/\s+/u'),
+            'category' => $data['category'] ?? null,
+            'brand' => $split($data['brand'] ?? null, '/\s*,\s*/u'),
+            'shop' => $data['shop'] ?? null,
+            'priceMin' => isset($data['priceMin']) ? (string) $data['priceMin'] : null,
+            'priceMax' => isset($data['priceMax']) ? (string) $data['priceMax'] : null,
+            'ratingMin' => isset($data['ratingMin']) ? (string) $data['ratingMin'] : null,
+            'inStock' => $bool('inStock'),
+            'featured' => $bool('featured'),
+            'sort' => $data['sort'] ?? 'newest',
+        ];
+    }
+
+    public function page(): int
+    {
+        return (int) $this->validated('page', 1);
+    }
+
+    public function perPage(): int
+    {
+        return (int) $this->validated('perPage', self::PER_PAGE);
+    }
+}

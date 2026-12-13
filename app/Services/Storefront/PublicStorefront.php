@@ -13,11 +13,12 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use stdClass;
 
+/** @phpstan-import-type SearchFilters from ProductSearch */
 class PublicStorefront
 {
     private const HOME_LIMIT = 8;
 
-    public function __construct(private ProductCatalog $catalog) {}
+    public function __construct(private ProductCatalog $catalog, private ProductSearch $search) {}
 
     /** @return array<string, mixed> */
     public function home(): array
@@ -62,32 +63,15 @@ class PublicStorefront
     }
 
     /**
-     * @param  array{category?: ?string, brand?: ?string, shop?: ?string, featured?: ?bool}  $filters
+     * Danh sách sản phẩm công khai có tìm kiếm, lọc, sắp xếp (SCRUM-75).
+     *
+     * @param  SearchFilters  $filters  từ SearchProductsRequest::filters()
      * @return array{items: array<int, array<string, mixed>>, pagination: array<string, int>}
      */
     public function productPage(array $filters, int $page, int $perPage): array
     {
         $categories = $this->catalog->categories();
-        $query = $this->products($categories);
-
-        if (($slug = $filters['category'] ?? null) !== null) {
-            $category = $categories->firstWhere('slug', '===', $slug);
-            abort_if($category === null, 404, 'Không tìm thấy danh mục.');
-            $query->whereIn('products.category_id', $categories
-                ->filter(fn (stdClass $item) => in_array($category->id, $item->path, true))->pluck('id'));
-        }
-        if (($slug = $filters['brand'] ?? null) !== null) {
-            $brand = DB::table('brands')->where('status', 'ACTIVE')->where('slug', $slug)->value('id');
-            abort_if($brand === null, 404, 'Không tìm thấy thương hiệu.');
-            $query->where('products.brand_id', $brand);
-        }
-        if (($slug = $filters['shop'] ?? null) !== null) {
-            $query->where('products.shop_id', $this->openShop($slug)->id);
-        }
-        if (($featured = $filters['featured'] ?? null) !== null) {
-            $query->where('products.is_featured', $featured);
-        }
-
+        $query = $this->search->apply($this->products($categories), $filters, $categories);
         $paginator = $this->paginate($query, $page, $perPage);
 
         return [
@@ -127,15 +111,13 @@ class PublicStorefront
     }
 
     /**
-     * Sản phẩm công khai còn ít nhất một biến thể đang bán có giá.
+     * Sản phẩm công khai (ProductCatalog::listed), mặc định mới nhất trước.
      *
      * @param  Collection<int, stdClass>|null  $categories
      */
     private function products(?Collection $categories = null): Builder
     {
         return $this->catalog->listed($categories)
-            ->whereExists(fn (Builder $query) => $query->from('product_variants as v')
-                ->whereColumn('v.product_id', 'products.id')->where('v.status', 'ACTIVE')->where('v.price', '>', 0))
             ->select('products.id', 'products.name', 'products.slug', 'products.thumbnail_url', 'products.is_featured',
                 'products.rating_average', 'products.rating_count', 'products.category_id', 'products.brand_id', 'products.shop_id')
             ->orderByDesc('products.created_at')->orderBy('products.id');
