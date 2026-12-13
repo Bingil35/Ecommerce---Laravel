@@ -296,7 +296,7 @@ class PublicStorefrontApiTest extends TestCase
         $this->assertSame([
             'id' => $product, 'name' => 'Ao Xanh', 'slug' => 'ao-xanh', 'thumbnailUrl' => '/product-media/abc',
             'isFeatured' => false, 'ratingAverage' => '4.50', 'ratingCount' => 3,
-            'price' => '99.50', 'comparePrice' => '120.00',
+            'price' => '99.50', 'comparePrice' => '120.00', 'availableStock' => 0,
             'category' => ['id' => $category, 'name' => 'Ao', 'slug' => 'ao'],
             'brand' => ['id' => $brand, 'name' => 'Sen', 'slug' => 'sen'],
             'shop' => ['id' => $this->shop->id, 'name' => 'Shop Mở', 'slug' => 'shop-mo'],
@@ -305,6 +305,26 @@ class PublicStorefrontApiTest extends TestCase
                 ['id' => $hot, 'name' => 'Hot', 'slug' => 'hot'],
             ],
         ], $items[1]);
+    }
+
+    public function test_available_stock_counts_active_variants_minus_reserved(): void
+    {
+        $product = $this->product('ao', variants: [
+            ['price' => 100], ['price' => 120], ['price' => 90, 'status' => 'INACTIVE'], ['price' => 80], ['price' => 70, 'status' => 'ARCHIVED'],
+        ]);
+        $this->product('khong-kho');
+        $stock = [[10, 3], [5, 0], [50, 0], [2, 4], [40, 0]];
+        $variants = DB::table('product_variants')->where('product_id', $product)->orderBy('sku')->pluck('id');
+        foreach ($variants as $i => $variant) {
+            [$quantity, $reserved] = $stock[$i];
+            $this->row('inventories', ['variant_id' => $variant, 'quantity' => $quantity, 'reserved_quantity' => $reserved]);
+        }
+
+        // 7 + 5 + 0 (giữ nhiều hơn tồn không trừ vào biến thể khác); bỏ INACTIVE và ARCHIVED.
+        $items = collect($this->api('products')->assertOk()->json('data.items'))->keyBy('slug');
+        $this->assertSame(12, $items['ao']['availableStock']);
+        $this->assertSame(0, $items['khong-kho']['availableStock']);
+        $this->api('home')->assertJsonPath('data.newProducts.1.availableStock', 12);
     }
 
     public function test_shop_list_detail_and_not_found(): void

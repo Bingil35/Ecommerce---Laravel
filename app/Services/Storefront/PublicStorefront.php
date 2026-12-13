@@ -155,12 +155,17 @@ class PublicStorefront
         $brands = DB::table('brands')->whereIn('id', $products->pluck('brand_id')->filter())
             ->get(['id', 'name', 'slug'])->keyBy('id');
         $shops = DB::table('shops')->whereIn('id', $products->pluck('shop_id'))->get(['id', 'shop_name', 'slug'])->keyBy('id');
+        // Tồn kho có thể bán: mỗi biến thể tính quantity - reserved_quantity, không âm.
+        $stock = DB::table('product_variants as v')->join('inventories as i', 'i.variant_id', '=', 'v.id')
+            ->whereIn('v.product_id', $ids)->where('v.status', 'ACTIVE')->groupBy('v.product_id')
+            ->selectRaw('v.product_id, sum(case when i.quantity > i.reserved_quantity then i.quantity - i.reserved_quantity else 0 end) as available')
+            ->pluck('available', 'product_id');
         $tags = DB::table('product_tags as t')->join('product_tag_mappings as m', 'm.tag_id', '=', 't.id')
             ->whereIn('m.product_id', $ids)->where('t.status', 'ACTIVE')
             ->orderBy('t.sort_order')->orderBy('t.name')->orderBy('t.id')
             ->get(['m.product_id', 't.id', 't.name', 't.slug'])->groupBy('product_id');
 
-        return $products->map(function (stdClass $product) use ($prices, $categories, $brands, $shops, $tags) {
+        return $products->map(function (stdClass $product) use ($prices, $stock, $categories, $brands, $shops, $tags) {
             $price = $prices->get($product->id);
             $category = $categories->get($product->category_id);
             $brand = $brands->get($product->brand_id);
@@ -176,6 +181,7 @@ class PublicStorefront
                 'ratingCount' => (int) $product->rating_count,
                 'price' => $this->money($price->price),
                 'comparePrice' => $price->compare_price === null ? null : $this->money($price->compare_price),
+                'availableStock' => (int) $stock->get($product->id, 0),
                 'category' => $category ? ['id' => $category->id, 'name' => $category->name, 'slug' => $category->slug] : null,
                 'brand' => $brand ? ['id' => $brand->id, 'name' => $brand->name, 'slug' => $brand->slug] : null,
                 'shop' => ['id' => $shop->id, 'name' => $shop->shop_name, 'slug' => $shop->slug],
