@@ -6,7 +6,9 @@ use App\Enums\CatalogSection;
 use App\Models\Shop;
 use App\Services\Catalog\ProductCatalog;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Pagination\LengthAwarePaginator as Paginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use stdClass;
@@ -86,7 +88,7 @@ class PublicStorefront
             $query->where('products.is_featured', $featured);
         }
 
-        $paginator = $query->paginate($perPage, ['*'], 'page', $page);
+        $paginator = $this->paginate($query, $page, $perPage);
 
         return [
             'items' => $this->present(collect($paginator->items()), $categories),
@@ -97,8 +99,7 @@ class PublicStorefront
     /** @return array{items: array<int, array<string, mixed>>, pagination: array<string, int>} */
     public function shopPage(int $page, int $perPage): array
     {
-        $paginator = Shop::query()->openForSales()->orderBy('shop_name')->orderBy('id')
-            ->paginate($perPage, ['*'], 'page', $page);
+        $paginator = $this->paginate(Shop::query()->openForSales()->orderBy('shop_name')->orderBy('id'), $page, $perPage);
 
         return [
             'items' => collect($paginator->items())->map($this->shop(...))->all(),
@@ -222,6 +223,22 @@ class PublicStorefront
         };
 
         return $build('');
+    }
+
+    /**
+     * Đếm trước, rồi chỉ tính offset khi trang nằm trong phạm vi. Trang vượt trang cuối trả rỗng
+     * (giữ số trang đã yêu cầu trong metadata) mà không chạm tới offset, nên không thể tràn số
+     * và không bao giờ trả nhầm dữ liệu của trang khác.
+     *
+     * @param  Builder|EloquentBuilder<Shop>  $query
+     * @return LengthAwarePaginator<int, mixed>
+     */
+    private function paginate(Builder|EloquentBuilder $query, int $page, int $perPage): LengthAwarePaginator
+    {
+        $total = ($query instanceof EloquentBuilder ? $query->toBase() : $query)->getCountForPagination();
+        $inRange = $total > 0 && $page <= (int) ceil($total / $perPage);
+
+        return new Paginator($inRange ? $query->forPage($page, $perPage)->get() : collect(), $total, $perPage, $page);
     }
 
     /**

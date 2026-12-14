@@ -28,6 +28,16 @@ class StorefrontPagesTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->component('storefront/products'));
     }
 
+    public function test_legacy_home_filter_links_redirect_to_the_product_list_with_their_query(): void
+    {
+        $this->get('/?category=ao-thun&page=2')->assertMovedPermanently()
+            ->assertRedirect('/products?category=ao-thun&page=2');
+        $this->get('/?brand=sen&featured=1')->assertMovedPermanently()
+            ->assertRedirect('/products?brand=sen&featured=1');
+        // Query khác không phải bộ lọc cũ: vẫn là trang chủ.
+        $this->get('/?utm_source=mail')->assertOk()->assertInertia(fn (Assert $page) => $page->component('welcome'));
+    }
+
     public function test_storefront_is_always_light_while_other_pages_follow_the_appearance_cookie(): void
     {
         foreach (['/', '/products'] as $url) {

@@ -1,5 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CircleAlert, RotateCw } from 'lucide-react';
 import {
     CategoryBreadcrumb,
     SubcategoryChips,
@@ -21,7 +21,7 @@ import {
 import type { PublicCategory, PublicPage, PublicProduct } from '@/types';
 
 const PER_PAGE = 24;
-const FILTERS = ['category', 'shop', 'featured'] as const;
+const FILTERS = ['category', 'brand', 'shop', 'featured'] as const;
 const GRID = 'md:grid-cols-4 lg:grid-cols-5';
 
 type Filters = Partial<Record<(typeof FILTERS)[number] | 'page', string>>;
@@ -52,16 +52,35 @@ export default function ProductList() {
             : [];
     const category = trail.at(-1);
 
-    const missingCategory =
-        list.error?.status === 404 && filters.category !== undefined;
-    const title = missingCategory
-        ? 'Không tìm thấy danh mục'
-        : (category?.name ??
-          (filters.shop && list.data?.items[0]?.shop.name) ??
-          (filters.featured === '1' ? 'Gợi ý hôm nay' : 'Tất cả sản phẩm'));
+    // Cây danh mục lỗi riêng: vẫn giữ danh sách đã lọc, chỉ báo lỗi ở vùng điều hướng.
+    const treeFailed = filters.category !== undefined && tree.error !== null;
+    const firstItem = list.data?.items[0];
+    const brandName =
+        filters.brand &&
+        !filters.brand.includes(',') &&
+        firstItem?.brand?.slug === filters.brand
+            ? firstItem.brand.name
+            : undefined;
+    // 404 do slug danh mục, thương hiệu hoặc cửa hàng sai: API nói rõ là cái nào.
+    const notFound =
+        list.error?.status === 404
+            ? list.error.message.replace(/\.$/, '')
+            : undefined;
+    const title =
+        notFound ??
+        category?.name ??
+        (treeFailed ? 'Sản phẩm theo danh mục' : undefined) ??
+        brandName ??
+        (filters.shop && firstItem?.shop.name) ??
+        (filters.featured === '1' ? 'Gợi ý hôm nay' : 'Tất cả sản phẩm');
     const pageHref = (target: number) =>
         products({ query: { ...filters, page: target } });
     const pagination = list.data?.pagination;
+    // Trang vượt trang cuối (URL sửa tay hoặc dữ liệu giảm): cho quay về trang cuối, giữ bộ lọc.
+    const outOfRange =
+        pagination !== undefined &&
+        pagination.total > 0 &&
+        page > pagination.lastPage;
 
     return (
         <>
@@ -86,7 +105,30 @@ export default function ProductList() {
                     </header>
 
                     <div className="space-y-4">
-                        <SubcategoryChips trail={trail} />
+                        {treeFailed ? (
+                            <div
+                                role="alert"
+                                className="flex flex-wrap items-center gap-3 rounded-xl border border-kala-field-border bg-white px-4 py-3 text-sm text-kala-navy"
+                            >
+                                <CircleAlert className="size-5 shrink-0 text-red-500" />
+                                <span className="flex-1">
+                                    Không tải được danh mục, nên chưa hiện được
+                                    danh mục con.
+                                </span>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={tree.retry}
+                                    className="rounded-full"
+                                >
+                                    <RotateCw />
+                                    Thử lại
+                                </Button>
+                            </div>
+                        ) : (
+                            <SubcategoryChips trail={trail} />
+                        )}
 
                         {pagination && (
                             <p className="text-sm text-kala-muted">
@@ -108,7 +150,24 @@ export default function ProductList() {
                                 showHome={list.error.status === 404}
                             />
                         )}
-                        {list.data && (
+                        {pagination && outOfRange && (
+                            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-kala-field-border bg-white/60 px-6 py-10 text-center text-sm text-kala-muted">
+                                <p>
+                                    Trang {page} không tồn tại. Danh sách này
+                                    chỉ có {pagination.lastPage} trang.
+                                </p>
+                                <Button
+                                    asChild
+                                    variant="outline"
+                                    className="rounded-full"
+                                >
+                                    <Link href={pageHref(pagination.lastPage)}>
+                                        Về trang {pagination.lastPage}
+                                    </Link>
+                                </Button>
+                            </div>
+                        )}
+                        {list.data && !outOfRange && (
                             <ProductGrid
                                 products={list.data.items}
                                 emptyMessage="Không có sản phẩm nào phù hợp."
@@ -116,43 +175,45 @@ export default function ProductList() {
                             />
                         )}
 
-                        {pagination && pagination.lastPage > 1 && (
-                            <nav
-                                aria-label="Phân trang"
-                                className="flex items-center justify-center gap-3 pt-2 text-sm"
-                            >
-                                {page > 1 ? (
-                                    <Button
-                                        asChild
-                                        variant="outline"
-                                        size="sm"
-                                        className="rounded-full"
-                                    >
-                                        <Link href={pageHref(page - 1)}>
-                                            <ChevronLeft />
-                                            Trang trước
-                                        </Link>
-                                    </Button>
-                                ) : null}
-                                <span>
-                                    Trang {pagination.page} /{' '}
-                                    {pagination.lastPage}
-                                </span>
-                                {page < pagination.lastPage ? (
-                                    <Button
-                                        asChild
-                                        variant="outline"
-                                        size="sm"
-                                        className="rounded-full"
-                                    >
-                                        <Link href={pageHref(page + 1)}>
-                                            Trang sau
-                                            <ChevronRight />
-                                        </Link>
-                                    </Button>
-                                ) : null}
-                            </nav>
-                        )}
+                        {pagination &&
+                            !outOfRange &&
+                            pagination.lastPage > 1 && (
+                                <nav
+                                    aria-label="Phân trang"
+                                    className="flex items-center justify-center gap-3 pt-2 text-sm"
+                                >
+                                    {page > 1 ? (
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                            className="rounded-full"
+                                        >
+                                            <Link href={pageHref(page - 1)}>
+                                                <ChevronLeft />
+                                                Trang trước
+                                            </Link>
+                                        </Button>
+                                    ) : null}
+                                    <span>
+                                        Trang {pagination.page} /{' '}
+                                        {pagination.lastPage}
+                                    </span>
+                                    {page < pagination.lastPage ? (
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                            className="rounded-full"
+                                        >
+                                            <Link href={pageHref(page + 1)}>
+                                                Trang sau
+                                                <ChevronRight />
+                                            </Link>
+                                        </Button>
+                                    ) : null}
+                                </nav>
+                            )}
                     </div>
                 </section>
             </StorefrontShell>

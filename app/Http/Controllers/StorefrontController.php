@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -11,8 +13,15 @@ use Inertia\Response;
  */
 class StorefrontController extends Controller
 {
-    public function __invoke(): Response
+    /** Link cũ lọc ngay trên trang chủ (/?category=..., /?brand=...) chuyển sang /products, giữ nguyên query. */
+    private const LEGACY_FILTERS = ['category', 'brand'];
+
+    public function __invoke(Request $request): Response|RedirectResponse
     {
+        if ($request->hasAny(self::LEGACY_FILTERS)) {
+            return redirect()->route('products', $request->query(), 301);
+        }
+
         return $this->render('welcome');
     }
 

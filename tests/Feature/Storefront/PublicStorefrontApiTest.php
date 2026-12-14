@@ -259,6 +259,11 @@ class PublicStorefrontApiTest extends TestCase
             ->assertJsonPath('data.pagination', ['page' => 2, 'perPage' => 2, 'total' => 5, 'lastPage' => 3])
             ->assertJsonCount(2, 'data.items')->assertJsonPath('data.items.0.slug', 'sp-3');
         $this->api('products?perPage=2&page=4')->assertOk()->assertJsonCount(0, 'data.items');
+        // Trang vượt phạm vi bị loại trước khi tính offset: không lỗi, không trả nhầm trang 1.
+        foreach (['products', 'shops'] as $endpoint) {
+            $this->api("$endpoint?page=".PHP_INT_MAX)->assertOk()->assertJsonPath('data.items', [])
+                ->assertJsonPath('data.pagination.page', PHP_INT_MAX)->assertJsonPath('data.pagination.lastPage', 1);
+        }
         $this->api('products')->assertJsonPath('data.pagination', ['page' => 1, 'perPage' => 24, 'total' => 5, 'lastPage' => 1]);
         $this->api('products?perPage=48')->assertOk()->assertJsonPath('data.pagination.perPage', 48);
 
