@@ -284,6 +284,8 @@ class PublicProductApiTest extends TestCase
         $this->api('products?perPage=2&page=4')->assertOk()
             ->assertJsonPath('data.items', [])
             ->assertJsonPath('data.pagination', ['page' => 4, 'perPage' => 2, 'total' => 5, 'lastPage' => 3]);
+        // page/perPage rỗng dùng giá trị mặc định.
+        $this->api('products?page=&perPage=')->assertOk()->assertJsonPath('data.pagination.perPage', 24)->assertJsonCount(5, 'data.items');
 
         $seen = [];
         foreach (range(1, 3) as $page) {

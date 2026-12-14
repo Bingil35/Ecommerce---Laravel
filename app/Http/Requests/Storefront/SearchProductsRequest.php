@@ -118,6 +118,6 @@ class SearchProductsRequest extends FormRequest
 
     public function perPage(): int
     {
-        return (int) $this->validated('perPage', self::PER_PAGE);
+        return (int) ($this->validated('perPage') ?? self::PER_PAGE);
     }
 }
