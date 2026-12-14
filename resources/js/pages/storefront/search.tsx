@@ -12,11 +12,11 @@ import {
     priceLabel,
     SearchFilters,
 } from '@/components/storefront/search-filters';
+import type { PriceRangeHandle } from '@/components/storefront/search-filters';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
 import { Button } from '@/components/ui/button';
 import {
     Sheet,
-    SheetClose,
     SheetContent,
     SheetFooter,
     SheetHeader,
@@ -27,6 +27,7 @@ import {
     activeFilterCount,
     EMPTY_FILTERS,
     parseSearch,
+    resetForField,
     searchParams,
     SORT_OPTIONS,
     withQuery,
@@ -58,7 +59,7 @@ type Chip = { key: string; label: string; remove: Partial<SearchState> };
 export default function SearchPage() {
     const state = parseSearch(usePage().url);
     const list = usePublicApi<PublicPage<PublicProduct>>(
-        withQuery(productsApi.url(), searchParams(state)),
+        withQuery(productsApi.url(), searchParams(state, { forApi: true })),
     );
     const categories = usePublicApi<PublicCategory[]>(categoriesApi.url());
     const brands = usePublicApi<PublicBrand[]>(brandsApi.url());
@@ -67,6 +68,13 @@ export default function SearchPage() {
     );
     const [drawerOpen, setDrawerOpen] = useState(false);
     const headingRef = useRef<HTMLHeadingElement>(null);
+    const drawerPriceRef = useRef<PriceRangeHandle>(null);
+    // Nút "Áp dụng" chung của bảng lọc: lưu khoảng giá đang nhập rồi mới đóng; giá sai thì giữ bảng mở.
+    const applyDrawer = () => {
+        if (drawerPriceRef.current?.apply() !== false) {
+            setDrawerOpen(false);
+        }
+    };
 
     // Đổi URL phía client (không tải lại trang): Back/Forward và tải lại đều đọc lại từ URL.
     const go = (next: SearchState, mode: 'push' | 'replace' = 'push') =>
@@ -131,14 +139,14 @@ export default function SearchPage() {
             remove: { q: '' },
         });
     }
-    if (state.category) {
-        const node = categoryTrail(categories.data ?? [], state.category).at(
-            -1,
-        );
+    for (const value of state.categories) {
+        const node = categoryTrail(categories.data ?? [], value).at(-1);
         chips.push({
-            key: 'category',
-            label: `Danh mục: ${node?.name ?? state.category}`,
-            remove: { category: '' },
+            key: `category-${value}`,
+            label: `Danh mục: ${node?.name ?? value}`,
+            remove: {
+                categories: state.categories.filter((c) => c !== value),
+            },
         });
     }
     for (const value of state.brands) {
@@ -162,11 +170,13 @@ export default function SearchPage() {
             remove: { shop: '' },
         });
     }
-    if (state.shopProvince) {
+    for (const value of state.shopProvinces) {
         chips.push({
-            key: 'province',
-            label: `Địa chỉ: ${state.shopProvince}`,
-            remove: { shopProvince: '' },
+            key: `province-${value}`,
+            label: `Địa chỉ: ${value}`,
+            remove: {
+                shopProvinces: state.shopProvinces.filter((p) => p !== value),
+            },
         });
     }
     if (state.priceMin !== null || state.priceMax !== null) {
@@ -183,22 +193,23 @@ export default function SearchPage() {
             remove: { ratingMin: null },
         });
     }
-    if (state.inStock) {
+    if (state.inStock !== null) {
         chips.push({
             key: 'stock',
-            label: 'Còn hàng',
-            remove: { inStock: false },
+            label: state.inStock ? 'Còn hàng' : 'Hết hàng',
+            remove: { inStock: null },
         });
     }
-    if (state.featured) {
+    if (state.featured !== null) {
         chips.push({
             key: 'featured',
-            label: 'Nổi bật',
-            remove: { featured: false },
+            label: state.featured ? 'Nổi bật' : 'Không nổi bật',
+            remove: { featured: null },
         });
     }
 
-    const filters = (
+    // Bảng lọc mobile có nút "Áp dụng" chung nên khoảng giá dùng ref thay cho nút riêng.
+    const filters = (inDrawer: boolean) => (
         <SearchFilters
             state={state}
             onChange={update}
@@ -206,6 +217,7 @@ export default function SearchPage() {
             brands={brands}
             locations={locations}
             priceError={priceError}
+            priceRef={inDrawer ? drawerPriceRef : undefined}
         />
     );
 
@@ -249,7 +261,7 @@ export default function SearchPage() {
                                     </button>
                                 )}
                             </div>
-                            {filters}
+                            {filters(false)}
                         </aside>
 
                         <div className="min-w-0 space-y-4">
@@ -363,12 +375,14 @@ export default function SearchPage() {
                                             variant="outline"
                                             size="sm"
                                             onClick={() =>
-                                                go({
-                                                    ...state,
-                                                    ...EMPTY_FILTERS,
-                                                    sort: 'relevance',
-                                                    page: 1,
-                                                })
+                                                update(
+                                                    Object.assign(
+                                                        {},
+                                                        ...Object.keys(
+                                                            fieldErrors,
+                                                        ).map(resetForField),
+                                                    ),
+                                                )
                                             }
                                             className="rounded-full"
                                         >
@@ -477,7 +491,7 @@ export default function SearchPage() {
                             </SheetTitle>
                         </SheetHeader>
                         <div className="flex-1 overflow-y-auto px-4 py-4">
-                            {filters}
+                            {filters(true)}
                         </div>
                         <SheetFooter className="flex-row gap-2 border-t border-kala-field-border/70 px-4 py-3">
                             <Button
@@ -489,17 +503,16 @@ export default function SearchPage() {
                             >
                                 Xóa tất cả
                             </Button>
-                            <SheetClose asChild>
-                                <Button
-                                    type="button"
-                                    className="flex-1 rounded-full bg-kala-blue text-white hover:bg-kala-blue-hover"
-                                >
-                                    Áp dụng
-                                    {page
-                                        ? ` (${formatNumber(page.pagination.total)})`
-                                        : ''}
-                                </Button>
-                            </SheetClose>
+                            <Button
+                                type="button"
+                                onClick={applyDrawer}
+                                className="flex-1 rounded-full bg-kala-blue text-white hover:bg-kala-blue-hover"
+                            >
+                                Áp dụng
+                                {page
+                                    ? ` (${formatNumber(page.pagination.total)})`
+                                    : ''}
+                            </Button>
                         </SheetFooter>
                     </SheetContent>
                 </Sheet>

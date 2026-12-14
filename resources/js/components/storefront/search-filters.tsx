@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, RotateCw, Star } from 'lucide-react';
-import { useId, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import { useId, useImperativeHandle, useState } from 'react';
+import type { FormEvent, ReactNode, Ref } from 'react';
 import { categoryTrail } from '@/components/storefront/category-nav';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { PublicApiError } from '@/hooks/use-public-api';
@@ -18,6 +18,16 @@ export type Remote<T> = {
 };
 
 type Patch = (patch: Partial<SearchState>) => void;
+
+/** Cho nút "Áp dụng" chung (bảng lọc trên mobile) lưu khoảng giá đang nhập. */
+export type PriceRangeHandle = {
+    /** Lưu khoảng giá nếu đã đổi; false khi không hợp lệ (lỗi hiện tại chỗ). */
+    apply: () => boolean;
+};
+
+/** Thêm hoặc bỏ một giá trị khỏi danh sách đang chọn. */
+const toggle = (values: string[], value: string, on: boolean) =>
+    on ? [...values, value] : values.filter((v) => v !== value);
 
 const focusRing =
     'outline-none focus-visible:ring-2 focus-visible:ring-kala-blue focus-visible:ring-offset-1';
@@ -122,15 +132,15 @@ function CategoryTree({
     onChange,
 }: {
     categories: PublicCategory[];
-    selected: string;
+    selected: string[];
     onChange: Patch;
 }) {
-    const name = useId();
     const isSelected = (node: PublicCategory) =>
-        selected === node.slug || selected === node.id;
-    const trail = selected
-        ? categoryTrail(categories, selected).map((node) => node.id)
-        : [];
+        selected.includes(node.slug) || selected.includes(node.id);
+    // Nhánh chứa các mục đang chọn mở sẵn (gồm cả tổ tiên của chúng).
+    const trail = selected.flatMap((value) =>
+        categoryTrail(categories, value).map((node) => node.id),
+    );
     // Nhánh chứa mục đang chọn mở sẵn; người dùng có thể đóng/mở từng nhánh.
     const [toggled, setToggled] = useState<Record<string, boolean>>({});
     const isOpen = (node: PublicCategory) =>
@@ -144,11 +154,22 @@ function CategoryTree({
                 <div className="flex items-center gap-0.5">
                     <label className={cn(optionRow, 'min-w-0 flex-1')}>
                         <input
-                            type="radio"
-                            name={name}
+                            type="checkbox"
                             className={control}
                             checked={isSelected(node)}
-                            onChange={() => onChange({ category: node.slug })}
+                            onChange={(e) =>
+                                onChange({
+                                    categories: toggle(
+                                        selected.filter(
+                                            (v) =>
+                                                v !== node.slug &&
+                                                v !== node.id,
+                                        ),
+                                        node.slug,
+                                        e.target.checked,
+                                    ),
+                                })
+                            }
                         />
                         <span
                             className={cn(
@@ -195,25 +216,45 @@ function CategoryTree({
     }
 
     return (
-        <>
-            <label className={optionRow}>
-                <input
-                    type="radio"
-                    name={name}
-                    className={control}
-                    checked={selected === ''}
-                    onChange={() => onChange({ category: '' })}
-                />
-                Tất cả danh mục
-            </label>
-            <ShowMore
-                items={categories}
-                limit={8}
-                pinned={(node) => trail.includes(node.id)}
-                render={renderNode}
-            />
-        </>
+        <ShowMore
+            items={categories}
+            limit={8}
+            pinned={(node) => trail.includes(node.id)}
+            render={renderNode}
+        />
     );
+}
+
+/** Lọc ba trạng thái: Tất cả (không lọc), có, không — khớp inStock/featured của API. */
+function TriState({
+    name,
+    value,
+    labels,
+    onChange,
+}: {
+    name: string;
+    value: boolean | null;
+    labels: [string, string];
+    onChange: (value: boolean | null) => void;
+}) {
+    const options: [boolean | null, string][] = [
+        [null, 'Tất cả'],
+        [true, labels[0]],
+        [false, labels[1]],
+    ];
+
+    return options.map(([option, label]) => (
+        <label key={String(option)} className={optionRow}>
+            <input
+                type="radio"
+                name={name}
+                className={control}
+                checked={value === option}
+                onChange={() => onChange(option)}
+            />
+            {label}
+        </label>
+    ));
 }
 
 function PriceRange({
@@ -221,11 +262,16 @@ function PriceRange({
     max,
     serverError,
     onChange,
+    ref,
+    showApply,
 }: {
     min: number | null;
     max: number | null;
     serverError?: string;
     onChange: Patch;
+    ref?: Ref<PriceRangeHandle>;
+    /** Ẩn khi đã có nút "Áp dụng" chung (bảng lọc trên mobile); Enter vẫn áp dụng. */
+    showApply: boolean;
 }) {
     const id = useId();
     const [from, setFrom] = useState(min === null ? '' : String(min));
@@ -235,17 +281,27 @@ function PriceRange({
     // Chỉ nhận chữ số: chặn chữ, dấu trừ, dấu thập phân.
     const digits = (value: string) => value.replace(/\D/g, '').slice(0, 16);
 
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
+    const apply = () => {
         const priceMin = from === '' ? null : Number(from);
         const priceMax = to === '' ? null : Number(to);
         if (priceMin !== null && priceMax !== null && priceMin > priceMax) {
             setError('Giá "Từ" phải nhỏ hơn hoặc bằng giá "Đến".');
 
-            return;
+            return false;
         }
         setError(null);
-        onChange({ priceMin, priceMax });
+        // Không đổi thì không điều hướng (giữ trang hiện tại).
+        if (priceMin !== min || priceMax !== max) {
+            onChange({ priceMin, priceMax });
+        }
+
+        return true;
+    };
+    useImperativeHandle(ref, () => ({ apply }));
+
+    const submit = (event: FormEvent) => {
+        event.preventDefault();
+        apply();
     };
 
     const input = cn(
@@ -294,15 +350,17 @@ function PriceRange({
                     {message}
                 </p>
             )}
-            <button
-                type="submit"
-                className={cn(
-                    'h-9 w-full rounded-full border border-kala-blue text-sm font-medium text-kala-blue hover:bg-kala-panel',
-                    focusRing,
-                )}
-            >
-                Áp dụng
-            </button>
+            {showApply && (
+                <button
+                    type="submit"
+                    className={cn(
+                        'h-9 w-full rounded-full border border-kala-blue text-sm font-medium text-kala-blue hover:bg-kala-panel',
+                        focusRing,
+                    )}
+                >
+                    Áp dụng
+                </button>
+            )}
         </form>
     );
 }
@@ -314,6 +372,7 @@ export function SearchFilters({
     brands,
     locations,
     priceError,
+    priceRef,
 }: {
     state: SearchState;
     onChange: Patch;
@@ -322,6 +381,8 @@ export function SearchFilters({
     locations: Remote<PublicShopLocation[]>;
     /** Lỗi 422 của priceMin/priceMax từ API (khi URL bị sửa tay). */
     priceError?: string;
+    /** Có khi dùng trong bảng lọc có nút "Áp dụng" chung: nút đó lưu cả khoảng giá. */
+    priceRef?: Ref<PriceRangeHandle>;
 }) {
     const radio = useId();
     const isBrandSelected = (brand: PublicBrand) =>
@@ -340,7 +401,7 @@ export function SearchFilters({
                     {(data) => (
                         <CategoryTree
                             categories={data}
-                            selected={state.category}
+                            selected={state.categories}
                             onChange={onChange}
                         />
                     )}
@@ -394,39 +455,30 @@ export function SearchFilters({
                             </p>
                         ) : (
                             <>
-                                <label className={optionRow}>
-                                    <input
-                                        type="radio"
-                                        name={`${radio}-province`}
-                                        className={control}
-                                        checked={state.shopProvince === ''}
-                                        onChange={() =>
-                                            onChange({ shopProvince: '' })
-                                        }
-                                    />
-                                    Tất cả
-                                </label>
                                 <ShowMore
                                     items={data}
                                     limit={6}
                                     pinned={(l) =>
-                                        l.province === state.shopProvince
+                                        state.shopProvinces.includes(l.province)
                                     }
                                     render={(location) => (
                                         <li key={location.province}>
                                             <label className={optionRow}>
                                                 <input
-                                                    type="radio"
-                                                    name={`${radio}-province`}
+                                                    type="checkbox"
                                                     className={control}
-                                                    checked={
-                                                        state.shopProvince ===
-                                                        location.province
-                                                    }
-                                                    onChange={() =>
+                                                    checked={state.shopProvinces.includes(
+                                                        location.province,
+                                                    )}
+                                                    onChange={(e) =>
                                                         onChange({
-                                                            shopProvince:
-                                                                location.province,
+                                                            shopProvinces:
+                                                                toggle(
+                                                                    state.shopProvinces,
+                                                                    location.province,
+                                                                    e.target
+                                                                        .checked,
+                                                                ),
                                                         })
                                                     }
                                                 />
@@ -459,6 +511,8 @@ export function SearchFilters({
                     max={state.priceMax}
                     serverError={priceError}
                     onChange={onChange}
+                    ref={priceRef}
+                    showApply={priceRef === undefined}
                 />
             </Section>
 
@@ -491,29 +545,22 @@ export function SearchFilters({
                 ))}
             </Section>
 
-            <Section title="Tình trạng">
-                <label className={optionRow}>
-                    <input
-                        type="checkbox"
-                        className={control}
-                        checked={state.inStock}
-                        onChange={(e) =>
-                            onChange({ inStock: e.target.checked })
-                        }
-                    />
-                    Chỉ hiện sản phẩm còn hàng
-                </label>
-                <label className={optionRow}>
-                    <input
-                        type="checkbox"
-                        className={control}
-                        checked={state.featured}
-                        onChange={(e) =>
-                            onChange({ featured: e.target.checked })
-                        }
-                    />
-                    Sản phẩm nổi bật
-                </label>
+            <Section title="Tồn kho">
+                <TriState
+                    name={`${radio}-stock`}
+                    value={state.inStock}
+                    labels={['Còn hàng', 'Hết hàng']}
+                    onChange={(inStock) => onChange({ inStock })}
+                />
+            </Section>
+
+            <Section title="Nổi bật">
+                <TriState
+                    name={`${radio}-featured`}
+                    value={state.featured}
+                    labels={['Sản phẩm nổi bật', 'Không nổi bật']}
+                    onChange={(featured) => onChange({ featured })}
+                />
             </Section>
         </div>
     );

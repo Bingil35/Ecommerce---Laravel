@@ -2,11 +2,13 @@
  * Trạng thái trang tìm kiếm /search (SCRUM-76), nằm hoàn toàn trên URL.
  *
  * Tên tham số trên URL trùng tên tham số của GET /api/public/products (SearchProductsRequest, camelCase),
- * nên chuyển qua lại không cần ánh xạ. Giá trị mặc định (sort=relevance, page=1) không ghi lên URL.
+ * nên chuyển qua lại không cần ánh xạ. Giá trị mặc định (sort=newest, page=1) không ghi lên URL trang.
+ *
+ * "Liên quan nhất" (sort=relevance) chưa có: backend chưa chấm điểm khớp từ khóa, relevance hiện cho
+ * cùng thứ tự với "Giá thấp đến cao". Thêm lại khi backend xếp hạng theo độ khớp.
  */
 
 export const SORT_OPTIONS = [
-    { value: 'relevance', label: 'Liên quan nhất' },
     { value: 'newest', label: 'Mới nhất' },
     { value: 'price_asc', label: 'Giá thấp đến cao' },
     { value: 'price_desc', label: 'Giá cao đến thấp' },
@@ -18,7 +20,7 @@ export const SORT_OPTIONS = [
 
 export type SortValue = (typeof SORT_OPTIONS)[number]['value'];
 
-export const DEFAULT_SORT: SortValue = 'relevance';
+export const DEFAULT_SORT: SortValue = 'newest';
 
 /** Mức sao của bộ lọc đánh giá (ratingMin). */
 export const RATING_OPTIONS = [4, 3, 2] as const;
@@ -28,30 +30,36 @@ const MAX_KEYWORD = 100;
 
 export type SearchState = {
     q: string;
-    category: string;
+    /** Nhiều danh mục (OR), mỗi mục gồm cả danh mục con; URL: category=a,b. */
+    categories: string[];
     brands: string[];
     shop: string;
-    shopProvince: string;
+    /** Nhiều tỉnh/thành (OR); URL: shopProvince[]=...&shopProvince[]=... vì tên có thể chứa dấu phẩy. */
+    shopProvinces: string[];
     priceMin: number | null;
     priceMax: number | null;
     ratingMin: number | null;
-    inStock: boolean;
-    featured: boolean;
+    /** null: không lọc; true/false: chỉ còn hàng / chỉ hết hàng. */
+    inStock: boolean | null;
+    /** null: không lọc; true/false: chỉ nổi bật / chỉ không nổi bật. */
+    featured: boolean | null;
     sort: SortValue;
     page: number;
 };
 
 export const EMPTY_FILTERS = {
-    category: '',
+    categories: [] as string[],
     brands: [] as string[],
     shop: '',
-    shopProvince: '',
+    shopProvinces: [] as string[],
     priceMin: null,
     priceMax: null,
     ratingMin: null,
-    inStock: false,
-    featured: false,
+    inStock: null,
+    featured: null,
 } satisfies Partial<SearchState>;
+
+const PROVINCE = 'shopProvince[]';
 
 const text = (params: URLSearchParams, key: string) =>
     (params.get(key) ?? '').trim();
@@ -61,7 +69,24 @@ function wholeNumber(value: string): number | null {
     return /^\d{1,16}$/.test(value) ? Number(value) : null;
 }
 
-const isTrue = (value: string) => value === '1' || value === 'true';
+/** Danh sách phân tách bằng dấu phẩy, bỏ trống và trùng. */
+const list = (value: string) => [
+    ...new Set(
+        value
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean),
+    ),
+];
+
+/** Ba trạng thái như API: 1/true, 0/false, còn lại là không lọc. */
+function flag(value: string): boolean | null {
+    if (value === '1' || value === 'true') {
+        return true;
+    }
+
+    return value === '0' || value === 'false' ? false : null;
+}
 
 /** Đọc trạng thái từ URL; giá trị lạ hoặc sai về mặc định để trang không vỡ. */
 export function parseSearch(url: string): SearchState {
@@ -72,25 +97,25 @@ export function parseSearch(url: string): SearchState {
 
     return {
         q: text(params, 'q').slice(0, MAX_KEYWORD),
-        category: text(params, 'category'),
-        brands: [
+        categories: list(text(params, 'category')),
+        brands: list(text(params, 'brand')),
+        shop: text(params, 'shop'),
+        // shopProvince=... (một giá trị, link cũ) vẫn đọc được.
+        shopProvinces: [
             ...new Set(
-                text(params, 'brand')
-                    .split(',')
-                    .map((brand) => brand.trim())
+                [...params.getAll(PROVINCE), ...params.getAll('shopProvince')]
+                    .map((province) => province.trim())
                     .filter(Boolean),
             ),
         ],
-        shop: text(params, 'shop'),
-        shopProvince: text(params, 'shopProvince'),
         priceMin: wholeNumber(text(params, 'priceMin')),
         priceMax: wholeNumber(text(params, 'priceMax')),
         ratingMin:
             text(params, 'ratingMin') !== '' && rating >= 0 && rating <= 5
                 ? rating
                 : null,
-        inStock: isTrue(text(params, 'inStock')),
-        featured: isTrue(text(params, 'featured')),
+        inStock: flag(text(params, 'inStock')),
+        featured: flag(text(params, 'featured')),
         sort: SORT_OPTIONS.some((option) => option.value === sort)
             ? (sort as SortValue)
             : DEFAULT_SORT,
@@ -98,29 +123,61 @@ export function parseSearch(url: string): SearchState {
     };
 }
 
-/** Chỉ các tham số có giá trị; dùng chung cho URL trang và URL API. */
-export function searchParams(state: SearchState): URLSearchParams {
+/**
+ * Chỉ các tham số có giá trị; dùng chung cho URL trang và URL API.
+ * URL trang bỏ sort mặc định; URL API (forApi) luôn gửi sort vì mặc định của API là relevance.
+ */
+export function searchParams(
+    state: SearchState,
+    { forApi = false }: { forApi?: boolean } = {},
+): URLSearchParams {
     const params = new URLSearchParams();
     const set = (key: string, value: string | number | null | boolean) => {
-        if (value !== null && value !== '' && value !== false) {
-            params.set(key, value === true ? '1' : String(value));
+        if (value === true || value === false) {
+            params.set(key, value ? '1' : '0');
+        } else if (value !== null && value !== '') {
+            params.set(key, String(value));
         }
     };
 
     set('q', state.q);
-    set('category', state.category);
+    set('category', state.categories.join(','));
     set('brand', state.brands.join(','));
     set('shop', state.shop);
-    set('shopProvince', state.shopProvince);
+    for (const province of state.shopProvinces) {
+        params.append(PROVINCE, province);
+    }
     set('priceMin', state.priceMin);
     set('priceMax', state.priceMax);
     set('ratingMin', state.ratingMin);
     set('inStock', state.inStock);
     set('featured', state.featured);
-    set('sort', state.sort === DEFAULT_SORT ? null : state.sort);
+    set('sort', state.sort === DEFAULT_SORT && !forApi ? null : state.sort);
     set('page', state.page > 1 ? state.page : null);
 
     return params;
+}
+
+/**
+ * Phần trạng thái cần bỏ khi API báo lỗi 422 ở tham số này (khóa dạng "shopProvince.0" tính theo tên gốc).
+ * Chỉ bỏ đúng điều kiện bị báo lỗi, giữ nguyên các lựa chọn còn lại.
+ */
+export function resetForField(field: string): Partial<SearchState> {
+    const resets: Record<string, Partial<SearchState>> = {
+        q: { q: '' },
+        category: { categories: [] },
+        brand: { brands: [] },
+        shop: { shop: '' },
+        shopProvince: { shopProvinces: [] },
+        priceMin: { priceMin: null },
+        priceMax: { priceMax: null },
+        ratingMin: { ratingMin: null },
+        inStock: { inStock: null },
+        featured: { featured: null },
+        sort: { sort: DEFAULT_SORT },
+    };
+
+    return resets[field.split('.')[0]] ?? {};
 }
 
 export function withQuery(path: string, params: URLSearchParams): string {
@@ -133,14 +190,15 @@ export function withQuery(path: string, params: URLSearchParams): string {
 export function activeFilterCount(state: SearchState): number {
     return (
         [
-            state.category,
             state.shop,
-            state.shopProvince,
             state.priceMin !== null || state.priceMax !== null,
             state.ratingMin !== null,
-            state.inStock,
-            state.featured,
-        ].filter(Boolean).length + state.brands.length
+            state.inStock !== null,
+            state.featured !== null,
+        ].filter(Boolean).length +
+        state.categories.length +
+        state.brands.length +
+        state.shopProvinces.length
     );
 }
 
