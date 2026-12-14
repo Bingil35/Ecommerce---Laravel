@@ -4,6 +4,7 @@ namespace Tests\Feature\Public;
 
 use App\Enums\ProductSort;
 use App\Enums\ShopStatus;
+use App\Http\Requests\Storefront\SearchProductsRequest;
 use App\Models\Shop;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -285,6 +286,19 @@ class PublicProductSearchRulesTest extends TestCase
         // /shops dùng chung pageRules nên cũng không được lỗi.
         $this->api("shops?page=$page&perPage=48")->assertOk()->assertJsonPath('data.items', [])
             ->assertJsonPath('data.pagination.total', 1);
+    }
+
+    #[DataProvider('hugePages')]
+    public function test_huge_page_with_default_per_page_never_returns_another_page(string $page): void
+    {
+        $this->product($this->shop, 'sp');
+
+        // Trang ngoài phạm vi bị loại trước khi tính offset: rỗng, metadata giữ đúng trang đã hỏi.
+        foreach (['products', 'shops'] as $endpoint) {
+            $this->api("$endpoint?page=$page")->assertOk()->assertJsonPath('data.items', [])
+                ->assertJsonPath('data.pagination.total', 1)->assertJsonPath('data.pagination.lastPage', 1)
+                ->assertJsonPath('data.pagination.page', SearchProductsRequest::clampPage($page));
+        }
     }
 
     // Ký tự đặc biệt, chuỗi giống SQL và Unicode
