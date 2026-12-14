@@ -72,9 +72,9 @@ function HomeContent({ data }: { data: PublicHome }) {
                         suggestions.length > 0 && (
                             <Link
                                 href={products({
-                                    // Không có sản phẩm nổi bật thì khối này là hàng mới: giữ thứ tự mới nhất.
+                                    // Giữ thứ tự mới nhất như khối trên trang chủ; không có sản phẩm nổi bật thì khối này là hàng mới.
                                     query: featured
-                                        ? { featured: 1 }
+                                        ? { featured: 1, sort: 'newest' }
                                         : { sort: 'newest' },
                                 })}
                                 className="flex shrink-0 items-center gap-1 rounded text-sm font-medium text-kala-blue outline-none hover:underline focus-visible:ring-2 focus-visible:ring-kala-blue"
