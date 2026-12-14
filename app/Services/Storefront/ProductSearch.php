@@ -15,7 +15,7 @@ use stdClass;
  *
  * Mọi giá trị người dùng nhập đi qua binding; sort chỉ ánh xạ từ whitelist của SearchProductsRequest.
  *
- * @phpstan-type SearchFilters array{q: list<string>, category: ?string, brand: list<string>, shop: ?string, shopProvince: ?string, priceMin: ?string,
+ * @phpstan-type SearchFilters array{q: list<string>, category: list<string>, brand: list<string>, shop: ?string, shopProvince: list<string>, priceMin: ?string,
  *     priceMax: ?string, ratingMin: ?string, inStock: ?bool, featured: ?bool, sort: ProductSort}
  */
 class ProductSearch
@@ -36,12 +36,14 @@ class ProductSearch
             $query->whereRaw("products.name like ? escape '".self::LIKE_ESCAPE."'", ['%'.$this->escapeLike($term).'%']);
         }
 
-        if (($value = $filters['category']) !== null) {
-            $category = $categories->first(fn (stdClass $item) => $item->slug === $value || $item->id === $value);
-            abort_if($category === null, 404, 'Không tìm thấy danh mục.');
+        // Trong một nhóm (nhiều danh mục, thương hiệu, tỉnh/thành) là OR; giữa các nhóm là AND.
+        if (($values = $filters['category']) !== []) {
+            $selected = $categories->filter(fn (stdClass $item) => in_array($item->slug, $values, true) || in_array($item->id, $values, true))
+                ->pluck('id')->all();
+            abort_if($selected === [], 404, 'Không tìm thấy danh mục.');
             // Gồm mọi danh mục con: path của con chứa id của tổ tiên.
             $query->whereIn('products.category_id', $categories
-                ->filter(fn (stdClass $item) => in_array($category->id, $item->path, true))->pluck('id'));
+                ->filter(fn (stdClass $item) => array_intersect($selected, $item->path) !== [])->pluck('id'));
         }
         if (($values = $filters['brand']) !== []) {
             $brands = DB::table('brands')->where('status', 'ACTIVE')
@@ -54,9 +56,9 @@ class ProductSearch
             abort_if($shop === null, 404, 'Không tìm thấy cửa hàng.');
             $query->where('products.shop_id', $shop);
         }
-        if (($value = $filters['shopProvince']) !== null) {
+        if (($values = $filters['shopProvince']) !== []) {
             // So với giá trị đã cắt khoảng trắng, giống cách shop-locations gom nhóm; hoa thường theo collation.
-            $query->whereIn('products.shop_id', DB::table('shops')->whereRaw('trim(address_province) = ?', [$value])->select('id'));
+            $query->whereIn('products.shop_id', DB::table('shops')->whereIn(DB::raw('trim(address_province)'), $values)->select('id'));
         }
 
         if ($filters['priceMin'] !== null) {

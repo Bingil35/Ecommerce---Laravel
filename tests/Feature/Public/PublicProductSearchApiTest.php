@@ -255,7 +255,50 @@ class PublicProductSearchApiTest extends TestCase
         $this->assertSame(['hcm'], $this->slugs($this->api('products?shopProvince='.rawurlencode('TP Hồ Chí Minh'))));
         $this->assertSame([], $this->slugs($this->api('products?shopProvince='.rawurlencode('Đà Nẵng'))));
         $this->api('products?shopProvince=')->assertOk()->assertJsonPath('data.pagination.total', 4);
-        $this->api('products?shopProvince='.str_repeat('a', 121))->assertUnprocessable()->assertJsonValidationErrors('shopProvince');
+        $this->api('products?shopProvince='.str_repeat('a', 121))->assertUnprocessable()->assertJsonValidationErrors('shopProvince.0');
+    }
+
+    public function test_multiple_categories_match_any_selected_one_including_children(): void
+    {
+        $ao = $this->category('ao');
+        $thun = $this->category('ao-thun', $ao);
+        $quan = $this->category('quan');
+        $giay = $this->category('giay');
+        $sen = $this->brand('sen');
+        $this->product($this->shop, 'p-ao', ['category_id' => $ao]);
+        $this->product($this->shop, 'p-thun', ['category_id' => $thun, 'brand_id' => $sen]);
+        $this->product($this->shop, 'p-quan', ['category_id' => $quan, 'brand_id' => $sen]);
+        $this->product($this->shop, 'p-giay', ['category_id' => $giay, 'brand_id' => $sen]);
+        $found = fn (string $query): array => collect($this->slugs($this->api("products?$query")))->sort()->values()->all();
+
+        // OR trong nhóm, mục cha gồm cả danh mục con, không trùng khi chọn cả cha lẫn con.
+        $this->assertSame(['p-ao', 'p-quan', 'p-thun'], $found('category=ao,quan'));
+        $this->assertSame(['p-ao', 'p-thun'], $found('category=ao,ao-thun'));
+        $this->assertSame(['p-thun'], $found('category='.rawurlencode(' ao-thun , khong-co ')));
+        // AND giữa các nhóm.
+        $this->assertSame(['p-quan', 'p-thun'], $found('category=ao,quan&brand=sen'));
+        $this->api('products?category=khong-co,khac')->assertNotFound()->assertJsonPath('message', 'Không tìm thấy danh mục.');
+    }
+
+    public function test_multiple_shop_provinces_match_any_and_combine_with_other_groups(): void
+    {
+        $this->shop->forceFill(['address_province' => 'Hà Nội'])->save();
+        $hcm = $this->openShop(['slug' => 'shop-hcm', 'address_province' => 'TP Hồ Chí Minh']);
+        $hue = $this->openShop(['slug' => 'shop-hue', 'address_province' => 'Huế, cũ']);
+        $sen = $this->brand('sen');
+        $this->product($this->shop, 'hn');
+        $this->product($hcm, 'hcm', ['brand_id' => $sen]);
+        $this->product($hue, 'hue', ['brand_id' => $sen]);
+        $found = fn (string $query): array => collect($this->slugs($this->api("products?$query")))->sort()->values()->all();
+        $provinces = fn (string ...$names): string => implode('&', array_map(fn ($name) => 'shopProvince[]='.rawurlencode($name), $names));
+
+        $this->assertSame(['hcm', 'hn'], $found($provinces('Hà Nội', ' TP Hồ Chí Minh ')));
+        // Tỉnh/thành chứa dấu phẩy vẫn là một giá trị.
+        $this->assertSame(['hue'], $found($provinces('Huế, cũ')));
+        $this->assertSame(['hue'], $found('shopProvince='.rawurlencode('Huế, cũ')));
+        $this->assertSame(['hcm', 'hue'], $found($provinces('Hà Nội', 'TP Hồ Chí Minh', 'Huế, cũ').'&brand=sen'));
+        $this->assertSame([], $found($provinces('Đà Nẵng', 'Cần Thơ')));
+        $this->api('products?'.$provinces('', ' '))->assertOk()->assertJsonPath('data.pagination.total', 3);
     }
 
     public function test_available_stock_never_goes_negative_and_matches_in_stock(): void

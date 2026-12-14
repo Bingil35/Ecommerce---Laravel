@@ -28,6 +28,8 @@ class SearchProductsRequest extends FormRequest
 
     private const BOOLEAN = 'in:true,false,1,0';
 
+    private const MAX_PROVINCES = 100;
+
     /** API công khai, không cần đăng nhập. */
     public function authorize(): bool
     {
@@ -48,12 +50,15 @@ class SearchProductsRequest extends FormRequest
     {
         return [
             'q' => ['nullable', 'string', 'max:100'],
-            'category' => ['nullable', 'string', 'max:255'],
-            // Nhiều thương hiệu phân tách bằng dấu phẩy: brand=sen,an-phuoc (slug không chứa dấu phẩy).
+            // Nhiều danh mục / thương hiệu phân tách bằng dấu phẩy: category=ao,quan (slug không chứa dấu phẩy).
+            'category' => ['nullable', 'string', 'max:1000'],
             'brand' => ['nullable', 'string', 'max:1000'],
             'shop' => ['nullable', 'string', 'max:255'],
+            // Tỉnh/thành do chủ shop có thể tự gõ nên có thể chứa dấu phẩy: nhiều giá trị gửi dạng mảng
+            // shopProvince[]=...; một giá trị shopProvince=... vẫn nhận (prepareForValidation đổi thành mảng).
+            'shopProvince' => ['nullable', 'array', 'max:'.self::MAX_PROVINCES],
             // Cùng giới hạn với tỉnh/thành lưu ở shop, để giá trị từ /shop-locations luôn lọc lại được.
-            'shopProvince' => ['nullable', 'string', 'max:'.SaveShopRequest::ADDRESS_PROVINCE_MAX],
+            'shopProvince.*' => ['nullable', 'string', 'max:'.SaveShopRequest::ADDRESS_PROVINCE_MAX],
             'priceMin' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_PRICE],
             'priceMax' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_PRICE],
             'ratingMin' => ['nullable', 'numeric', 'between:0,5'],
@@ -62,6 +67,13 @@ class SearchProductsRequest extends FormRequest
             'sort' => ['nullable', Rule::enum(ProductSort::class)],
             ...self::pageRules(),
         ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if (is_string($province = $this->input('shopProvince'))) {
+            $this->merge(['shopProvince' => [$province]]);
+        }
     }
 
     /** @return list<callable(Validator): void> */
@@ -80,7 +92,7 @@ class SearchProductsRequest extends FormRequest
     public function attributes(): array
     {
         return [
-            'q' => 'từ khóa', 'category' => 'danh mục', 'brand' => 'thương hiệu', 'shop' => 'cửa hàng', 'shopProvince' => 'tỉnh/thành của cửa hàng',
+            'q' => 'từ khóa', 'category' => 'danh mục', 'brand' => 'thương hiệu', 'shop' => 'cửa hàng', 'shopProvince' => 'tỉnh/thành của cửa hàng', 'shopProvince.*' => 'tỉnh/thành của cửa hàng',
             'priceMin' => 'giá tối thiểu', 'priceMax' => 'giá tối đa', 'ratingMin' => 'đánh giá tối thiểu',
             'inStock' => 'còn hàng', 'featured' => 'nổi bật', 'sort' => 'sắp xếp', 'page' => 'trang', 'perPage' => 'số mục mỗi trang',
         ];
@@ -100,10 +112,10 @@ class SearchProductsRequest extends FormRequest
 
         return [
             'q' => $split($data['q'] ?? null, '/\s+/u'),
-            'category' => $data['category'] ?? null,
+            'category' => $split($data['category'] ?? null, '/\s*,\s*/u'),
             'brand' => $split($data['brand'] ?? null, '/\s*,\s*/u'),
             'shop' => $data['shop'] ?? null,
-            'shopProvince' => $data['shopProvince'] ?? null,
+            'shopProvince' => array_values(array_unique(array_filter($data['shopProvince'] ?? [], fn ($value) => $value !== null))),
             'priceMin' => isset($data['priceMin']) ? (string) $data['priceMin'] : null,
             'priceMax' => isset($data['priceMax']) ? (string) $data['priceMax'] : null,
             'ratingMin' => isset($data['ratingMin']) ? (string) $data['ratingMin'] : null,
