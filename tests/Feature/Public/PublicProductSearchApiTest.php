@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Public;
 
+use App\Http\Requests\Shop\SaveShopRequest;
 use App\Models\Shop;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -265,7 +266,7 @@ class PublicProductSearchApiTest extends TestCase
         $this->assertSame(['hcm'], $this->slugs($this->api('products?shopProvince='.rawurlencode('TP Hồ Chí Minh'))));
         $this->assertSame([], $this->slugs($this->api('products?shopProvince='.rawurlencode('Đà Nẵng'))));
         $this->api('products?shopProvince=')->assertOk()->assertJsonPath('data.pagination.total', 4);
-        $this->api('products?shopProvince='.str_repeat('a', 101))->assertUnprocessable()->assertJsonValidationErrors('shopProvince');
+        $this->api('products?shopProvince='.str_repeat('a', 121))->assertUnprocessable()->assertJsonValidationErrors('shopProvince');
     }
 
     public function test_available_stock_never_goes_negative_and_matches_in_stock(): void
@@ -290,22 +291,28 @@ class PublicProductSearchApiTest extends TestCase
         $this->openShop(['slug' => 'trong', 'address_province' => '   ']);
         $this->openShop(['slug' => 'khong-tinh', 'address_province' => null]);
         $this->openShop(['slug' => 'an-giang', 'address_province' => 'An Giang']);
+        // Dài đúng giới hạn lưu ở shop (120 ký tự, có dấu): vẫn phải lọc lại được bằng giá trị API trả về.
+        $long = 'Xứ '.str_repeat('Đoài', 29).'n';
+        $this->assertSame(SaveShopRequest::ADDRESS_PROVINCE_MAX, mb_strlen($long));
+        $far = $this->openShop(['slug' => 'xa', 'address_province' => $long]);
         Shop::factory()->create(['slug' => 'cho', 'address_province' => 'Đà Nẵng']);
         $this->product($this->shop, 'a');
         $this->product($second, 'b');
         $this->product($second, 'nhap', ['status' => 'DRAFT']);
         $this->product($second, 'khong-gia', variants: [['price' => 0]]);
         $this->product($hcm, 'c');
+        $this->product($far, 'd');
 
         $response = $this->api('shop-locations')->assertOk()->assertJsonPath('success', true);
         $this->assertSame([
             ['province' => 'An Giang', 'shopCount' => 1, 'productCount' => 0],
             ['province' => 'Hà Nội', 'shopCount' => 2, 'productCount' => 2],
             ['province' => 'TP Hồ Chí Minh', 'shopCount' => 1, 'productCount' => 1],
+            ['province' => $long, 'shopCount' => 1, 'productCount' => 1],
         ], $response->json('data'));
 
         foreach ($response->json('data') as $location) {
-            $this->api('products?shopProvince='.rawurlencode($location['province']))
+            $this->api('products?shopProvince='.rawurlencode($location['province']))->assertOk()
                 ->assertJsonPath('data.pagination.total', $location['productCount']);
         }
     }

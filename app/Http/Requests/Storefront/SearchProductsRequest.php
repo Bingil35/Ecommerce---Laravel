@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Storefront;
 
 use App\Enums\ProductSort;
+use App\Http\Requests\Shop\SaveShopRequest;
 use App\Services\Storefront\ProductSearch;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -51,7 +52,8 @@ class SearchProductsRequest extends FormRequest
             // Nhiều thương hiệu phân tách bằng dấu phẩy: brand=sen,an-phuoc (slug không chứa dấu phẩy).
             'brand' => ['nullable', 'string', 'max:1000'],
             'shop' => ['nullable', 'string', 'max:255'],
-            'shopProvince' => ['nullable', 'string', 'max:100'],
+            // Cùng giới hạn với tỉnh/thành lưu ở shop, để giá trị từ /shop-locations luôn lọc lại được.
+            'shopProvince' => ['nullable', 'string', 'max:'.SaveShopRequest::ADDRESS_PROVINCE_MAX],
             'priceMin' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_PRICE],
             'priceMax' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_PRICE],
             'ratingMin' => ['nullable', 'numeric', 'between:0,5'],
