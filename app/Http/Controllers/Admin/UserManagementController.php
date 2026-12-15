@@ -15,7 +15,7 @@ use Inertia\Response;
 
 class UserManagementController
 {
-    public function index(ManagementIndexRequest $request, AccountShopManagement $management): Response|JsonResponse
+    public function index(ManagementIndexRequest $request, AccountShopManagement $management): Response|JsonResponse|RedirectResponse
     {
         $filters = $request->safe()->only(['search', 'status', 'role']);
         $search = (string) ($filters['search'] ?? '');
@@ -25,6 +25,10 @@ class UserManagementController
             ->when(filled($filters['role'] ?? null), fn (Builder $query) => $query->whereHas('roles', fn (Builder $roles) => $roles->where('name', $filters['role'])));
         $users = $query->orderByDesc('created_at')->orderBy('id')->paginate(20)->withQueryString()
             ->through(fn (User $user) => $management->userData($user));
+
+        if ($redirect = $request->redirectIfOutOfRange($users)) {
+            return $redirect;
+        }
 
         return $request->expectsJson() || $request->is('api/*')
             ? ApiResponse::success('Lấy danh sách tài khoản thành công.', $users)

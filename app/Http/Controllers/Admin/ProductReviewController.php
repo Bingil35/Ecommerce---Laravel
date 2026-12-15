@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\ShopStatus;
 use App\Http\Requests\Admin\ManagementIndexRequest;
 use App\Http\Requests\Admin\ReviewProductRequest;
 use App\Http\Responses\ApiResponse;
 use App\Models\User;
 use App\Services\Catalog\ProductCatalog;
 use App\Services\Catalog\ProductManagement;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -16,14 +18,26 @@ use Inertia\Response;
 
 class ProductReviewController
 {
-    public function index(ManagementIndexRequest $request, ProductCatalog $catalog): Response|JsonResponse
+    private function pendingProducts(): Builder
     {
-        $pending = DB::table('products')->join('shops', 'shops.id', '=', 'products.shop_id')->where('products.status', 'PENDING');
+        return DB::table('products')->join('shops', 'shops.id', '=', 'products.shop_id')
+            ->where('products.status', 'PENDING')
+            ->whereNotNull('shops.owner_user_id')
+            ->where('shops.status', '!=', ShopStatus::Closed->value);
+    }
+
+    public function index(ManagementIndexRequest $request, ProductCatalog $catalog): Response|JsonResponse|RedirectResponse
+    {
+        $pending = $this->pendingProducts();
         $search = (string) $request->validated('search', '');
         if ($search !== '') {
             $pending->where(fn ($query) => $query->whereLike('products.name', '%'.$search.'%')->orWhereLike('shops.shop_name', '%'.$search.'%'));
         }
         $products = $catalog->summary($pending)->addSelect('shops.shop_name')->paginate(20)->withQueryString();
+        if ($redirect = $request->redirectIfOutOfRange($products)) {
+            return $redirect;
+        }
+
         if ($request->expectsJson() || $request->is('api/*')) {
             return ApiResponse::success('Lấy danh sách sản phẩm chờ duyệt thành công.', $products);
         }
@@ -35,8 +49,7 @@ class ProductReviewController
 
     public function show(string $product, ProductCatalog $catalog): Response
     {
-        $item = DB::table('products')->join('shops', 'shops.id', '=', 'products.shop_id')
-            ->where('products.status', 'PENDING')->where('products.id', $product)
+        $item = $this->pendingProducts()->where('products.id', $product)
             ->firstOrFail(['products.*', 'shops.shop_name']);
 
         return Inertia::render('shop-owner/product-editor', [

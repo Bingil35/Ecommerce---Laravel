@@ -24,6 +24,13 @@ class AccountShopManagementTest extends TestCase
 
     private User $admin;
 
+    public function test_out_of_range_user_page_keeps_filters_and_returns_to_last_page(): void
+    {
+        User::factory()->count(21)->create(['name' => 'Filtered', 'status' => 'ACTIVE']);
+        $this->get('/admin/users?search=Filtered&status=ACTIVE&page=3')
+            ->assertRedirect('/admin/users?search=Filtered&status=ACTIVE&page=2');
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

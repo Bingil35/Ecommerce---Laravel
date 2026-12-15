@@ -26,7 +26,10 @@ export default function ProductReviews({
 }: {
     products: InventoryPage<PendingProduct>;
 }) {
-    const [ids, setIds] = useState<string[]>([]);
+    const [selected, setIds] = useState<string[]>([]);
+    const ids = selected.filter((id) =>
+        products.data.some((product) => product.id === id),
+    );
     const [decision, setDecision] = useState<'ACTIVE' | 'REJECTED' | null>(
         null,
     );
@@ -36,6 +39,12 @@ export default function ProductReviews({
         note: string;
         products: { id: string; revision: number }[];
     }>({ status: 'ACTIVE', note: '', products: [] });
+    const stale = form.data.products.some(
+        ({ id, revision }) =>
+            !products.data.some(
+                (product) => product.id === id && product.revision === revision,
+            ),
+    );
     function prepare(status: 'ACTIVE' | 'REJECTED') {
         form.clearErrors();
         form.setData({
@@ -48,7 +57,12 @@ export default function ProductReviews({
         setDecision(status);
     }
     function submit() {
-        if (sending.current || form.processing || !form.data.products.length)
+        if (
+            sending.current ||
+            stale ||
+            form.processing ||
+            !form.data.products.length
+        )
             return;
         sending.current = true;
         form.patch(bulk.url(), {
@@ -226,6 +240,7 @@ export default function ProductReviews({
                             disabled={form.processing}
                             onClick={() => {
                                 setDecision(null);
+                                setIds([]);
                                 router.reload();
                             }}
                         >
@@ -248,6 +263,7 @@ export default function ProductReviews({
                             }
                             disabled={
                                 form.processing ||
+                                stale ||
                                 (decision === 'REJECTED' &&
                                     !form.data.note.trim())
                             }

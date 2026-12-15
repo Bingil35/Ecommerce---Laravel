@@ -15,7 +15,7 @@ use Inertia\Response;
 
 class ShopManagementController
 {
-    public function index(ManagementIndexRequest $request, AccountShopManagement $management): Response|JsonResponse
+    public function index(ManagementIndexRequest $request, AccountShopManagement $management): Response|JsonResponse|RedirectResponse
     {
         $filters = $request->safe()->only(['search', 'status']);
         $search = (string) ($filters['search'] ?? '');
@@ -25,6 +25,10 @@ class ShopManagementController
             ->when(filled($filters['status'] ?? null), fn (Builder $query) => $query->where('status', $filters['status']));
         $shops = $query->orderByDesc('created_at')->orderBy('id')->paginate(20)->withQueryString()
             ->through(fn (Shop $shop) => $management->shopData($shop));
+
+        if ($redirect = $request->redirectIfOutOfRange($shops)) {
+            return $redirect;
+        }
 
         return $request->expectsJson() || $request->is('api/*')
             ? ApiResponse::success('Lấy danh sách cửa hàng thành công.', $shops)

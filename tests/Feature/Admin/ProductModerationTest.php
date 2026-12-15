@@ -55,6 +55,17 @@ class ProductModerationTest extends TestCase
         return ['products' => array_map(fn ($id) => ['id' => $id, 'revision' => 1], $ids), 'status' => $status, 'note' => 'Nội dung chưa phù hợp'];
     }
 
+    public function test_closed_shop_products_are_excluded_from_review(): void
+    {
+        $hidden = $this->product();
+        $this->shop->update(['status' => ShopStatus::Closed]);
+        $visible = $this->product(shop: Shop::factory()->active()->create());
+
+        $this->getJson('/api/admin/products/pending')->assertJsonCount(1, 'data.data')->assertJsonPath('data.data.0.id', $visible);
+        $this->get('/admin/product-reviews')->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.id', $visible));
+        $this->get('/admin/product-reviews/'.$hidden)->assertNotFound();
+    }
+
     public function test_admin_can_search_pending_products_and_approve_multiple_shops_atomically(): void
     {
         $first = $this->product();

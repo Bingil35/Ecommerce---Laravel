@@ -24,12 +24,7 @@ export default function Reviews({
                 filters={filters}
                 placeholder="Nhập tên sản phẩm hoặc cửa hàng"
             />
-            <ProductReviews
-                key={products.data
-                    .map((product) => `${product.id}:${product.revision}`)
-                    .join('|')}
-                products={products}
-            />
+            <ProductReviews products={products} />
         </main>
     );
 }
