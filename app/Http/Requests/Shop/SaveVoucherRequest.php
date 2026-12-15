@@ -38,7 +38,7 @@ class SaveVoucherRequest extends VoucherRequest
         $validator->after(function (Validator $validator): void {
             if (! $validator->errors()->has('startAt') && ! $validator->errors()->has('endAt')
                 && $this->filled('startAt') && $this->filled('endAt')
-                && Carbon::parse($this->string('endAt')->toString())->lte(Carbon::parse($this->string('startAt')->toString()))) {
+                && Carbon::parse($this->string('endAt')->toString())->getTimestamp() <= Carbon::parse($this->string('startAt')->toString())->getTimestamp()) {
                 $validator->errors()->add('endAt', 'Thời gian kết thúc phải sau thời gian bắt đầu.');
             }
         });

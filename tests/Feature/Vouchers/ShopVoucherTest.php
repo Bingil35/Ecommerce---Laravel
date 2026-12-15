@@ -200,6 +200,14 @@ class ShopVoucherTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('endAt');
     }
 
+    public function test_dates_must_be_ordered_at_database_second_precision(): void
+    {
+        $this->postJson(self::ROOT, $this->input([
+            'startAt' => '2026-12-20T03:00:00.100Z',
+            'endAt' => '2026-12-20T10:00:00.900+07:00',
+        ]))->assertUnprocessable()->assertJsonValidationErrors('endAt');
+    }
+
     public function test_filters_have_matching_effective_states_and_literal_search(): void
     {
         $this->freezeTime();

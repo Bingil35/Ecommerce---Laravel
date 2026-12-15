@@ -54,7 +54,7 @@ class VoucherRedemption
             if ($coupon === null) {
                 $this->unavailable();
             }
-            $previous = DB::table('couponredemtions')->where('coupon_id', $couponId)->where('suborder_id', $suborderId)->first();
+            $previous = DB::table('couponredemtions')->where('coupon_id', $couponId)->where('suborder_id', $suborderId)->lockForUpdate()->first();
             if ($previous !== null) {
                 return $this->repeat($previous, $buyer, $orderId, $amount);
             }

@@ -18,14 +18,22 @@ function localDate(value: string | null) {
     const date = new Date(value);
     return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
         .toISOString()
-        .slice(0, 16);
+        .slice(0, 19);
+}
+
+function submittedDate(value: string, original?: string | null) {
+    if (!value) return null;
+    if (original && value === localDate(original)) return original;
+    return new Date(value).toISOString();
 }
 
 export default function VoucherForm({
+    feedback,
     coupon,
     close,
 }: {
     coupon: Voucher | null;
+    feedback: React.ReactNode;
     close: () => void;
 }) {
     const form = useForm({
@@ -53,10 +61,14 @@ export default function VoucherForm({
             minimumOrder: data.minimumOrder || null,
             maximumDiscount: data.maximumDiscount || null,
             usageLimit: data.usageLimit || null,
-            startAt: data.startAt ? new Date(data.startAt).toISOString() : null,
-            endAt: data.endAt ? new Date(data.endAt).toISOString() : null,
+            startAt: submittedDate(data.startAt, coupon?.startAt),
+            endAt: submittedDate(data.endAt, coupon?.endAt),
         }));
-        const options = { preserveScroll: true, onSuccess: close };
+        const options = {
+            preserveScroll: true,
+            preserveState: 'errors' as const,
+            onSuccess: close,
+        };
         if (coupon) form.put(update(coupon.id).url, options);
         else form.post(store().url, options);
     }
@@ -86,6 +98,7 @@ export default function VoucherForm({
                     hiển thị theo múi giờ trên thiết bị.
                 </DialogDescription>
             </DialogHeader>
+            {feedback}
             <form
                 onSubmit={submit}
                 noValidate
@@ -160,6 +173,7 @@ export default function VoucherForm({
                             <Input
                                 id={`voucher-${name}`}
                                 type="datetime-local"
+                                step="1"
                                 value={form.data[name]}
                                 onChange={(e) =>
                                     form.setData(name, e.target.value)

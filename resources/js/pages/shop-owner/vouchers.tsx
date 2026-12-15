@@ -82,6 +82,29 @@ export default function Vouchers({
         );
     }
 
+    function closeDialog() {
+        setError('');
+        setEditing(null);
+        setDisabling(null);
+    }
+
+    const feedback = error && (
+        <div
+            role="alert"
+            className="rounded-lg border border-destructive p-4 text-sm text-destructive"
+        >
+            <p>{error}</p>
+            <Button
+                type="button"
+                variant="outline"
+                className="mt-2"
+                onClick={() => window.location.reload()}
+            >
+                Tải lại trang
+            </Button>
+        </div>
+    );
+
     return (
         <main className="flex min-w-0 flex-col gap-5 p-4 md:p-6">
             <Head title="Voucher của shop" />
@@ -112,21 +135,7 @@ export default function Vouchers({
                     chờ cửa hàng hoạt động để thay đổi voucher.
                 </p>
             )}
-            {error && (
-                <div
-                    role="alert"
-                    className="rounded-lg border border-destructive p-4 text-sm text-destructive"
-                >
-                    <p>{error}</p>
-                    <Button
-                        variant="outline"
-                        className="mt-2"
-                        onClick={() => window.location.reload()}
-                    >
-                        Tải lại trang
-                    </Button>
-                </div>
-            )}
+            {!editing && !disabling && feedback}
             <form
                 onSubmit={filter}
                 noValidate
@@ -280,28 +289,30 @@ export default function Vouchers({
             <Dialog
                 open={editing !== null}
                 onOpenChange={(open) => {
-                    if (!open) setEditing(null);
+                    if (!open) closeDialog();
                 }}
             >
                 {editing && (
                     <VoucherForm
                         key={editing.coupon?.id ?? 'new'}
                         coupon={editing.coupon}
-                        close={() => setEditing(null)}
+                        feedback={feedback}
+                        close={closeDialog}
                     />
                 )}
             </Dialog>
             <Dialog
                 open={disabling !== null}
                 onOpenChange={(open) => {
-                    if (!open) setDisabling(null);
+                    if (!open) closeDialog();
                 }}
             >
                 {disabling && (
                     <DisableVoucher
                         key={disabling.id}
                         coupon={disabling}
-                        close={() => setDisabling(null)}
+                        feedback={feedback}
+                        close={closeDialog}
                     />
                 )}
             </Dialog>
