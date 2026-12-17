@@ -107,7 +107,20 @@ trait BuildsPublicCatalog
     /** @param array<string, string> $headers */
     protected function api(string $uri, array $headers = []): TestResponse
     {
-        return $this->getJson("/api/public/$uri", $headers);
+        return $this->getJson('/api/public/'.self::newestByDefault($uri), $headers);
+    }
+
+    /**
+     * Các test viết trước khi mặc định đổi sang relevance (SCRUM-75 bổ sung) giả định thứ tự mới nhất:
+     * truyền rõ sort=newest cho products khi chưa có sort. Muốn thử mặc định thì gọi sort= rỗng hoặc getJson.
+     */
+    protected static function newestByDefault(string $uri): string
+    {
+        if (! str_starts_with($uri, 'products') || str_contains($uri, 'sort=')) {
+            return $uri;
+        }
+
+        return $uri.(str_contains($uri, '?') ? '&' : '?').'sort=newest';
     }
 
     /** @return list<string> */
@@ -131,6 +144,6 @@ trait BuildsPublicCatalog
     /** URI của mọi endpoint công khai, dùng cho các test cắt ngang. */
     protected static function publicEndpoints(): array
     {
-        return ['home', 'categories', 'brands', 'banners', 'products', 'shops'];
+        return ['home', 'categories', 'brands', 'banners', 'products', 'shops', 'shop-locations'];
     }
 }

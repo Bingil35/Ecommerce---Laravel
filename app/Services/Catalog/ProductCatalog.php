@@ -18,7 +18,8 @@ class ProductCatalog
     }
 
     /**
-     * Sản phẩm được phép hiện công khai: đang bán, shop mở bán, danh mục và thương hiệu (nếu có) đang bật.
+     * Điều kiện hiển thị công khai duy nhất, dùng cho mọi API /api/public/* và ảnh sản phẩm: sản phẩm đang bán,
+     * shop mở bán, danh mục (cả nhánh cha) và thương hiệu (nếu có) đang bật, còn ít nhất một biến thể đang bán.
      *
      * @param  Collection<int, stdClass>|null  $categories  cây từ categories(), truyền vào nếu đã có
      */
@@ -30,7 +31,17 @@ class ProductCatalog
             ->whereIn('products.shop_id', Shop::query()->openForSales()->select('id'))
             ->where(fn (Builder $q) => $q->whereNull('products.category_id')->orWhereIn('products.category_id', $categories->pluck('id')))
             ->where(fn (Builder $q) => $q->whereNull('products.brand_id')
-                ->orWhereIn('products.brand_id', DB::table('brands')->where('status', 'ACTIVE')->select('id')));
+                ->orWhereIn('products.brand_id', DB::table('brands')->where('status', 'ACTIVE')->select('id')))
+            ->whereExists(fn (Builder $q) => $this->sellableVariants($q->from('product_variants as v'), 'v'));
+    }
+
+    /**
+     * Biến thể đang bán của sản phẩm ở truy vấn ngoài: ACTIVE và có giá. Chỉ biến thể này được tính giá công khai.
+     */
+    public function sellableVariants(Builder $query, string $alias): Builder
+    {
+        return $query->whereColumn("$alias.product_id", 'products.id')
+            ->where("$alias.status", 'ACTIVE')->where("$alias.price", '>', 0);
     }
 
     public function visible(string $product): bool

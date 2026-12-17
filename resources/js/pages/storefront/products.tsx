@@ -21,7 +21,7 @@ import {
 import type { PublicCategory, PublicPage, PublicProduct } from '@/types';
 
 const PER_PAGE = 24;
-const FILTERS = ['category', 'brand', 'shop', 'featured'] as const;
+const FILTERS = ['category', 'brand', 'shop', 'featured', 'sort'] as const;
 const GRID = 'md:grid-cols-4 lg:grid-cols-5';
 
 type Filters = Partial<Record<(typeof FILTERS)[number] | 'page', string>>;

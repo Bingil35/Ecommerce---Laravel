@@ -65,8 +65,13 @@ class PublicStorefrontApiTest extends TestCase
         return $id;
     }
 
+    /** Test này giả định thứ tự mới nhất (mặc định cũ): truyền rõ sort=newest cho products khi chưa có sort. */
     private function api(string $uri): TestResponse
     {
+        if (str_starts_with($uri, 'products') && ! str_contains($uri, 'sort=')) {
+            $uri .= (str_contains($uri, '?') ? '&' : '?').'sort=newest';
+        }
+
         return $this->getJson("/api/public/$uri");
     }
 

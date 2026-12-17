@@ -167,7 +167,17 @@ class PublicProductApiTest extends TestCase
             'perPage vượt tối đa' => ['perPage=49', 'perPage'],
             'perPage chữ' => ['perPage=abc', 'perPage'],
             'featured không phải 0/1' => ['featured=maybe', 'featured'],
-            'featured=true dạng chữ' => ['featured=true', 'featured'],
+            'featured chữ lạ' => ['featured=yes', 'featured'],
+            'inStock không phải boolean' => ['inStock=maybe', 'inStock'],
+            'sort ngoài whitelist' => ['sort=price', 'sort'],
+            'sort chèn SQL' => ['sort='.rawurlencode('name_asc; drop table products'), 'sort'],
+            'priceMin âm' => ['priceMin=-1', 'priceMin'],
+            'priceMax chữ' => ['priceMax=abc', 'priceMax'],
+            'priceMin lớn hơn priceMax' => ['priceMin=200&priceMax=100', 'priceMax'],
+            'ratingMin vượt 5' => ['ratingMin=5.1', 'ratingMin'],
+            'ratingMin âm' => ['ratingMin=-0.5', 'ratingMin'],
+            'q quá 100 ký tự' => ['q='.str_repeat('a', 101), 'q'],
+            'perPage quá lớn' => ['perPage=1000', 'perPage'],
             'category là mảng' => ['category[]=ao', 'category'],
             'brand là mảng' => ['brand[]=sen', 'brand'],
             'shop quá 255 ký tự' => ['shop='.str_repeat('a', 256), 'shop'],
@@ -183,14 +193,14 @@ class PublicProductApiTest extends TestCase
             ->assertJsonMissingPath('data');
     }
 
-    public function test_unsupported_sort_and_page_size_parameters_are_ignored(): void
+    public function test_unsupported_page_size_parameters_are_ignored(): void
     {
         foreach (range(1, 3) as $i) {
             $this->product($this->shop, "sp-$i");
         }
 
-        // Không có tham số sort/per_page/limit: giá trị lạ bị bỏ qua, giữ mặc định mới nhất trước và 24/trang.
-        $response = $this->api('products?sort=price_desc&per_page=1&limit=1&order=asc')->assertOk()
+        // Không có tham số per_page/limit/order: giá trị lạ bị bỏ qua, giữ mặc định mới nhất trước và 24/trang.
+        $response = $this->api('products?per_page=1&limit=1&order=asc')->assertOk()
             ->assertJsonPath('data.pagination.perPage', 24);
         $this->assertSame(['sp-3', 'sp-2', 'sp-1'], $this->slugs($response));
     }
@@ -221,17 +231,18 @@ class PublicProductApiTest extends TestCase
     }
 
     #[DataProvider('unknownFilters')]
-    public function test_filtering_by_id_instead_of_slug_returns_404(string $filter, string $message): void
+    public function test_filters_accept_id_as_well_as_slug(string $filter, string $message): void
     {
+        // SCRUM-75: category, brand, shop nhận slug hoặc id.
         $ids = [
             'category' => $this->category('ao'),
             'brand' => $this->brand('sen'),
             'shop' => $this->shop->id,
         ];
+        $this->product($this->shop, 'sp', ['category_id' => $ids['category'], 'brand_id' => $ids['brand']]);
 
-        foreach ([$ids[$filter], 'khong-phai-uuid'] as $value) {
-            $this->api("products?$filter=$value")->assertNotFound()->assertExactJson(['message' => $message]);
-        }
+        $this->assertSame(['sp'], $this->slugs($this->api("products?$filter={$ids[$filter]}")));
+        $this->api("products?$filter=khong-phai-uuid")->assertNotFound()->assertExactJson(['message' => $message]);
     }
 
     public function test_hidden_category_brand_and_shop_slugs_respond_exactly_like_missing_ones(): void
@@ -273,6 +284,8 @@ class PublicProductApiTest extends TestCase
         $this->api('products?perPage=2&page=4')->assertOk()
             ->assertJsonPath('data.items', [])
             ->assertJsonPath('data.pagination', ['page' => 4, 'perPage' => 2, 'total' => 5, 'lastPage' => 3]);
+        // page/perPage rỗng dùng giá trị mặc định.
+        $this->api('products?page=&perPage=')->assertOk()->assertJsonPath('data.pagination.perPage', 24)->assertJsonCount(5, 'data.items');
 
         $seen = [];
         foreach (range(1, 3) as $page) {
