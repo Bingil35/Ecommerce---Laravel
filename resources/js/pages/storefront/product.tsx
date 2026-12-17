@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ChevronRight, MapPin, Star, Store } from 'lucide-react';
 import { useState } from 'react';
+import { AddToCart } from '@/components/storefront/add-to-cart';
 import { LoadError } from '@/components/storefront/load-error';
 import {
     ProductGrid,
@@ -237,6 +238,8 @@ function ProductView({ product }: { product: PublicProductDetail }) {
                             onSelect={choose}
                         />
                     )}
+
+                    <AddToCart key={variant?.id ?? 'none'} variant={variant} />
 
                     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-t border-kala-field-border/70 pt-4 text-sm">
                         <dt className="text-kala-muted">Danh mục</dt>

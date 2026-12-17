@@ -22,32 +22,52 @@ import {
 import { UserMenuContent } from '@/components/user-menu-content';
 import { useInitials } from '@/hooks/use-initials';
 import { parseSearch } from '@/lib/product-search';
-import { home, login, register, search } from '@/routes';
+import { cart, home, login, register, search } from '@/routes';
 import { index as catalog } from '@/routes/admin/catalog';
 
-// Thông báo, chat, giỏ hàng, yêu thích thuộc story khác: chưa có API nên chưa truyền count.
+// Thông báo, chat, yêu thích thuộc story khác: chưa có API nên chưa truyền count.
+// Có href thì là liên kết (giỏ hàng, SCRUM-92), chưa có thì là nút chờ story tương ứng.
 function HeaderIcon({
     icon: Icon,
     label,
     count,
+    href,
 }: {
     icon: LucideIcon;
     label: string;
     count?: number;
+    href?: string;
 }) {
-    return (
-        <button
-            type="button"
-            aria-label={label}
-            title={label}
-            className="relative inline-flex size-8 items-center justify-center rounded-full text-kala-navy transition-colors outline-none hover:bg-kala-field focus-visible:ring-2 focus-visible:ring-kala-blue sm:size-9"
-        >
+    const className =
+        'relative inline-flex size-8 items-center justify-center rounded-full text-kala-navy transition-colors outline-none hover:bg-kala-field focus-visible:ring-2 focus-visible:ring-kala-blue sm:size-9';
+    const content = (
+        <>
             <Icon className="size-5" strokeWidth={1.75} />
             {count !== undefined && count > 0 && (
                 <span className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] leading-none font-semibold text-white">
                     {count > 99 ? '99+' : count}
                 </span>
             )}
+        </>
+    );
+
+    return href ? (
+        <Link
+            href={href}
+            aria-label={label}
+            title={label}
+            className={className}
+        >
+            {content}
+        </Link>
+    ) : (
+        <button
+            type="button"
+            aria-label={label}
+            title={label}
+            className={className}
+        >
+            {content}
         </button>
     );
 }
@@ -124,7 +144,11 @@ export function StorefrontHeader() {
                 <div className="ml-auto flex items-center sm:gap-2">
                     <HeaderIcon icon={Bell} label="Thông báo" />
                     <HeaderIcon icon={MessageCircle} label="Tin nhắn" />
-                    <HeaderIcon icon={ShoppingCart} label="Giỏ hàng" />
+                    <HeaderIcon
+                        icon={ShoppingCart}
+                        label="Giỏ hàng"
+                        href={cart.url()}
+                    />
                     <HeaderIcon icon={Heart} label="Yêu thích" />
                     {user ? (
                         <DropdownMenu>
