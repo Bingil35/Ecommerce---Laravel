@@ -52,6 +52,12 @@ export type PublicProduct = {
     tags: Ref[];
 };
 
+export type PublicShopLocation = {
+    province: string;
+    shopCount: number;
+    productCount: number;
+};
+
 export type PublicHome = {
     categories: PublicCategory[];
     brands: PublicBrand[];

@@ -1,4 +1,4 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
 import {
     Bell,
@@ -21,7 +21,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { UserMenuContent } from '@/components/user-menu-content';
 import { useInitials } from '@/hooks/use-initials';
-import { home, login, register } from '@/routes';
+import { parseSearch } from '@/lib/product-search';
+import { home, login, register, search } from '@/routes';
 import { index as catalog } from '@/routes/admin/catalog';
 
 // Thông báo, chat, giỏ hàng, yêu thích thuộc story khác: chưa có API nên chưa truyền count.
@@ -63,9 +64,28 @@ function Logo() {
     );
 }
 
+const SEARCH_PAGE = 'storefront/search';
+
+/**
+ * Gửi từ khóa sang /search?q=... (từ khóa mới thì bắt đầu lại, không giữ bộ lọc cũ).
+ * Trên trang tìm kiếm, ô này hiện q của URL và trống khi q bị bỏ.
+ */
 function SearchBox() {
-    // Tìm kiếm thuộc SCRUM-74: mới dựng giao diện.
-    const submit = (event: FormEvent) => event.preventDefault();
+    const { url, component } = usePage();
+    const current = component === SEARCH_PAGE ? parseSearch(url).q : '';
+
+    const submit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const value = new FormData(event.currentTarget).get('q');
+        const q = typeof value === 'string' ? value.trim() : '';
+        const target = search({ query: q ? { q } : {} }).url;
+        if (component === SEARCH_PAGE) {
+            // Đang ở trang tìm kiếm: chỉ đổi URL phía client, trang tự gọi lại API.
+            router.push({ url: target, preserveState: true });
+        } else {
+            router.visit(target);
+        }
+    };
 
     return (
         <form
@@ -77,7 +97,11 @@ function SearchBox() {
                 <span className="sr-only">Tìm kiếm sản phẩm</span>
                 <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-kala-muted" />
                 <input
+                    key={current}
                     type="search"
+                    name="q"
+                    defaultValue={current}
+                    maxLength={100}
                     placeholder="Tìm kiếm sản phẩm..."
                     className="h-10 w-full rounded-full border border-kala-field-border bg-white pr-4 pl-10 text-sm text-kala-navy outline-none placeholder:text-kala-muted/80 focus-visible:border-kala-blue focus-visible:ring-4 focus-visible:ring-kala-blue-ring/40"
                 />

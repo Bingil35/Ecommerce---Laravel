@@ -6,27 +6,33 @@ import laravel from 'laravel-vite-plugin';
 import { bunny } from 'laravel-vite-plugin/fonts';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 
+// Vitest (npm test) chỉ chạy unit test TypeScript thuần nên bỏ các plugin build; laravel-vite-plugin còn
+// từ chối chạy khi có biến CI ("should not run the Vite HMR server in CI").
+const testing = process.env.VITEST !== undefined;
+
 export default defineConfig({
-    plugins: lazyPlugins(() => [
-        laravel({
-            input: ['resources/css/app.css', 'resources/js/app.tsx'],
-            refresh: true,
-            fonts: [
-                // Be Vietnam Pro: font thiết kế cho tiếng Việt, nạp kèm subset
-                // `vietnamese` để chữ có dấu không phải mượn font hệ thống.
-                bunny('Be Vietnam Pro', {
-                    weights: [400, 500, 600, 700],
-                    subsets: ['latin', 'latin-ext', 'vietnamese'],
-                }),
-            ],
-        }),
-        inertia(),
-        react({ compiler: true }),
-        tailwindcss(),
-        wayfinder({
-            formVariants: true,
-        }),
-    ]),
+    plugins: testing
+        ? []
+        : lazyPlugins(() => [
+              laravel({
+                  input: ['resources/css/app.css', 'resources/js/app.tsx'],
+                  refresh: true,
+                  fonts: [
+                      // Be Vietnam Pro: font thiết kế cho tiếng Việt, nạp kèm subset
+                      // `vietnamese` để chữ có dấu không phải mượn font hệ thống.
+                      bunny('Be Vietnam Pro', {
+                          weights: [400, 500, 600, 700],
+                          subsets: ['latin', 'latin-ext', 'vietnamese'],
+                      }),
+                  ],
+              }),
+              inertia(),
+              react({ compiler: true }),
+              tailwindcss(),
+              wayfinder({
+                  formVariants: true,
+              }),
+          ]),
     server: {
         watch: {
             ignored: [

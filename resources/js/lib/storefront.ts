@@ -1,5 +1,10 @@
 const currency = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
 
+/** 3602 -> "3.602" */
+export function formatNumber(value: number): string {
+    return currency.format(value);
+}
+
 /** "500000.00" -> "500.000₫" */
 export function formatPrice(value: string | number): string {
     return `${currency.format(Number(value))}₫`;

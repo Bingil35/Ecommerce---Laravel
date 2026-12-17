@@ -104,6 +104,36 @@ trait BuildsPublicCatalog
         return $id;
     }
 
+    /**
+     * Gắn tồn kho cho các biến thể của sản phẩm.
+     *
+     * @param  list<array{0: int, 1?: int, 2?: int}>  $stock  [quantity, reserved, sold] theo thứ tự sku của biến thể
+     */
+    protected function stock(string $product, array $stock): void
+    {
+        $variants = DB::table('product_variants')->where('product_id', $product)->orderBy('sku')->pluck('id');
+        foreach ($stock as $i => $row) {
+            $this->insertRow('inventories', ['variant_id' => $variants[$i], 'quantity' => $row[0],
+                'reserved_quantity' => $row[1] ?? 0, 'sold_quantity' => $row[2] ?? 0]);
+        }
+    }
+
+    /** Gắn một tag (tạo mới theo slug nếu chưa có) cho sản phẩm. */
+    protected function tag(string $product, string $slug, string $status = 'ACTIVE'): string
+    {
+        $tag = DB::table('product_tags')->where('slug', $slug)->value('id')
+            ?? $this->insertRow('product_tags', ['name' => Str::headline($slug), 'slug' => $slug, 'status' => $status, 'sort_order' => 0]);
+        $this->insertRow('product_tag_mappings', ['product_id' => $product, 'tag_id' => $tag]);
+
+        return $tag;
+    }
+
+    protected function media(string $product, int $sort = 0): string
+    {
+        return $this->insertRow('product_media', ['product_id' => $product, 'path' => "media/$product-$sort.png",
+            'media_type' => 'image', 'sort_order' => $sort]);
+    }
+
     /** @param array<string, string> $headers */
     protected function api(string $uri, array $headers = []): TestResponse
     {

@@ -30,6 +30,12 @@ class StorefrontController extends Controller
         return $this->render('storefront/products');
     }
 
+    /** Kết quả tìm kiếm từ ô tìm kiếm trên header: /search?q=... (SCRUM-76). */
+    public function search(): Response
+    {
+        return $this->render('storefront/search');
+    }
+
     private function render(string $component): Response
     {
         return Inertia::render($component)->withViewData(['appearance' => 'light', 'lightOnly' => true]);

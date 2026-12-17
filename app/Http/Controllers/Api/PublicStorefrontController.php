@@ -47,7 +47,7 @@ class PublicStorefrontController extends Controller
         $data = $request->validate(SearchProductsRequest::pageRules());
 
         return ApiResponse::success('Lấy danh sách cửa hàng thành công.', $this->storefront->shopPage(
-            (int) ($data['page'] ?? 1), (int) ($data['perPage'] ?? SearchProductsRequest::PER_PAGE)));
+            SearchProductsRequest::clampPage($data['page'] ?? null), (int) ($data['perPage'] ?? SearchProductsRequest::PER_PAGE)));
     }
 
     public function shopLocations(): JsonResponse
