@@ -25,13 +25,14 @@ class ShopResourceTest extends TestCase
 
         $this->assertSame([
             'id', 'shopName', 'slug', 'logoUrl', 'bannerUrl', 'phone', 'email', 'address',
-            'addressProvince', 'addressWard', 'addressDetail', 'status', 'createdAt',
+            'addressProvince', 'addressWard', 'addressDetail', 'status', 'reviewNote', 'createdAt',
         ], array_keys($json));
         $this->assertSame((string) $shop->id, $json['id']);
         $this->assertSame('Shop A', $json['shopName']);
         $this->assertSame('shop-a', $json['slug']);
         $this->assertSame('/storage/shops/1/logo.png', $json['logoUrl']);
         $this->assertSame('PENDING', $json['status']);
+        $this->assertNull($json['reviewNote']);
         $this->assertSame($shop->created_at?->toIso8601String(), $json['createdAt']);
     }
 

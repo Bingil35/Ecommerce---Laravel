@@ -34,6 +34,7 @@ class ShopResource extends JsonResource
             'addressWard' => $this->address_ward,
             'addressDetail' => $this->address_detail,
             'status' => $this->status->value,
+            'reviewNote' => $this->review_note,
             'createdAt' => $this->created_at?->toIso8601String(),
         ];
     }

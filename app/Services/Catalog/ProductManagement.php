@@ -5,6 +5,7 @@ namespace App\Services\Catalog;
 use App\Enums\ShopStatus;
 use App\Models\Shop;
 use App\Models\User;
+use App\Services\Admin\ModerationNotifications;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -17,6 +18,7 @@ class ProductManagement
         private ProductCatalog $catalog,
         private ProductVariants $variants,
         private ProductMedia $media,
+        private ModerationNotifications $notifications,
     ) {}
 
     private function lockShop(Shop $shop): void
@@ -120,22 +122,55 @@ class ProductManagement
 
     public function review(string $id, int $revision, string $decision, ?string $note, User $admin): void
     {
-        DB::transaction(function () use ($id, $revision, $decision, $note, $admin) {
-            $product = DB::table('products')->where('id', $id)->where('status', '<>', 'ARCHIVED');
-            $current = $product->lockForUpdate()->firstOrFail();
-            abort_if($admin->shop?->id === $current->shop_id, 403);
-            $this->checkRevision($current->revision, $revision);
-            if ($current->status !== 'PENDING') {
-                throw ValidationException::withMessages(['status' => 'Sản phẩm không còn chờ duyệt.']);
+        $this->reviewMany([['id' => $id, 'revision' => $revision]], $decision, $note, $admin);
+    }
+
+    /** @param list<array{id: string, revision: int}> $items */
+    public function reviewMany(array $items, string $decision, ?string $note, User $admin): void
+    {
+        abort_unless($admin->isActive() && $admin->hasRole('ADMIN'), 403);
+        if (! in_array($decision, ['ACTIVE', 'REJECTED'], true)) {
+            throw ValidationException::withMessages(['status' => 'Quyết định duyệt không hợp lệ.']);
+        }
+        if ($decision === 'REJECTED' && blank($note)) {
+            throw ValidationException::withMessages(['note' => 'Vui lòng nhập lý do từ chối.']);
+        }
+
+        DB::transaction(function () use ($items, $decision, $note, $admin) {
+            $ids = array_column($items, 'id');
+            $revisions = array_column($items, 'revision', 'id');
+            $shopIds = DB::table('products')->whereIn('id', $ids)->pluck('shop_id')->unique()->all();
+            $ownerIds = Shop::query()->whereIn('id', $shopIds)->pluck('owner_user_id')->filter()->unique()->all();
+            // Thứ tự user -> shop -> product đồng nhất với khóa/xóa tài khoản và quản lý shop.
+            User::query()->whereIn('id', $ownerIds)->orderBy('id')->lockForUpdate()->get();
+            $shops = Shop::query()->whereIn('id', $shopIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $rows = DB::table('products')->whereIn('id', $ids)->where('status', '<>', 'ARCHIVED')
+                ->orderBy('id')->lockForUpdate()->get();
+            abort_unless($rows->count() === count($ids), 404);
+            foreach ($rows as $current) {
+                $shop = $shops->get($current->shop_id);
+                abort_if($shop?->owner_user_id === $admin->id, 403, 'Bạn không thể tự duyệt sản phẩm của mình.');
+                if ($shop === null || $shop->owner_user_id === null || $shop->status === ShopStatus::Closed) {
+                    throw ValidationException::withMessages(['products' => 'Cửa hàng không còn đủ điều kiện xét duyệt.']);
+                }
+                $this->checkRevision($current->revision, $revisions[$current->id]);
+                if ($current->status !== 'PENDING') {
+                    throw ValidationException::withMessages(['status' => 'Sản phẩm không còn chờ duyệt. Vui lòng tải lại danh sách.']);
+                }
             }
             if ($decision === 'ACTIVE') {
-                $this->catalog->assertReady([$id]);
+                $this->catalog->assertReady($ids);
             }
-            $product->update([
-                'status' => $decision, 'review_note' => $decision === 'REJECTED' ? $note : null,
-                'revision' => $revision + 1, 'updated_at' => now(),
-            ]);
-        });
+            foreach ($rows as $current) {
+                DB::table('products')->where('id', $current->id)->update([
+                    'status' => $decision, 'review_note' => $decision === 'REJECTED' ? $note : null,
+                    'revision' => $current->revision + 1, 'updated_at' => now(),
+                ]);
+                $this->notifications->send((int) $shops->get($current->shop_id)->owner_user_id, 'PRODUCT', $current->id,
+                    $decision === 'ACTIVE' ? 'Sản phẩm đã được duyệt' : 'Sản phẩm bị từ chối',
+                    'Sản phẩm “'.$current->name.'”: '.($decision === 'ACTIVE' ? 'được phép mở bán.' : 'bị từ chối. Lý do: '.$note));
+            }
+        }, 3);
     }
 
     private function checkRevision(int $current, int $submitted): void

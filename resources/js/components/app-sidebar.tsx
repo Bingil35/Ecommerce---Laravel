@@ -7,6 +7,7 @@ import {
     Package,
     Store,
     TicketPercent,
+    Users,
 } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
@@ -24,6 +25,8 @@ import {
 import { dashboard } from '@/routes';
 import { index as catalog } from '@/routes/admin/catalog';
 import { index as reviews } from '@/routes/admin/product-reviews';
+import { index as managedUsers } from '@/routes/admin/users';
+import { index as managedShops } from '@/routes/admin/shops';
 import { index as products } from '@/routes/shop-owner/products';
 import { index as coupons } from '@/routes/shop-owner/coupons';
 import type { NavItem } from '@/types';
@@ -63,6 +66,16 @@ export function AppSidebar() {
           ]
         : [...mainNavItems];
     if (auth.roles.includes('ADMIN')) {
+        items.push({
+            title: 'Quản lý tài khoản',
+            href: managedUsers(),
+            icon: Users,
+        });
+        items.push({
+            title: 'Quản lý cửa hàng',
+            href: managedShops(),
+            icon: Store,
+        });
         items.push({ title: 'Quản lý nội dung', href: catalog(), icon: Store });
         items.push({
             title: 'Duyệt sản phẩm',
