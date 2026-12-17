@@ -30,14 +30,21 @@ class StorefrontController extends Controller
         return $this->render('storefront/products');
     }
 
+    /** Chi tiết sản phẩm (SCRUM-80); dữ liệu lấy từ /api/public/products/{slug}. */
+    public function product(string $slug): Response
+    {
+        return $this->render('storefront/product', ['slug' => $slug]);
+    }
+
     /** Kết quả tìm kiếm từ ô tìm kiếm trên header: /search?q=... (SCRUM-76). */
     public function search(): Response
     {
         return $this->render('storefront/search');
     }
 
-    private function render(string $component): Response
+    /** @param array<string, mixed> $props */
+    private function render(string $component, array $props = []): Response
     {
-        return Inertia::render($component)->withViewData(['appearance' => 'light', 'lightOnly' => true]);
+        return Inertia::render($component, $props)->withViewData(['appearance' => 'light', 'lightOnly' => true]);
     }
 }

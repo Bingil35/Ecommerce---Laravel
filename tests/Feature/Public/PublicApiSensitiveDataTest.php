@@ -66,7 +66,8 @@ class PublicApiSensitiveDataTest extends TestCase
     /** @return array<string, array{0: string}> */
     public static function endpoints(): array
     {
-        $uris = [...self::publicEndpoints(), 'shops/shop-mo', 'products?shop=shop-mo', 'products?category=ao', 'products?brand=sen', 'products?featured=1'];
+        $uris = [...self::publicEndpoints(), 'shops/shop-mo', 'products?shop=shop-mo', 'products?category=ao', 'products?brand=sen', 'products?featured=1',
+            'products/sp', 'products/sp/related'];
 
         return array_combine($uris, array_map(fn (string $uri) => [$uri], $uris));
     }

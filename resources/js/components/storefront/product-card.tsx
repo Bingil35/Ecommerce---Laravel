@@ -3,17 +3,8 @@ import { Flame, Heart, Star } from 'lucide-react';
 import { useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { discountPercent, formatNumber, formatPrice } from '@/lib/storefront';
-import { products } from '@/routes';
+import { show } from '@/routes/products';
 import type { PublicProduct } from '@/types';
-
-/** Chưa có trang chi tiết sản phẩm: tạm dẫn về danh sách cùng danh mục, nếu không có thì cùng shop. */
-function productHref(product: PublicProduct) {
-    return products({
-        query: product.category
-            ? { category: product.category.slug }
-            : { shop: product.shop.slug },
-    });
-}
 
 export function ProductCard({ product }: { product: PublicProduct }) {
     const discount = discountPercent(product.price, product.comparePrice);
@@ -66,7 +57,7 @@ export function ProductCard({ product }: { product: PublicProduct }) {
             <div className="flex flex-1 flex-col gap-2 p-2.5 sm:p-3">
                 <h3 className="line-clamp-2 min-h-10 text-[13px] leading-5 text-kala-navy sm:text-sm">
                     <Link
-                        href={productHref(product)}
+                        href={show(product.slug)}
                         className="outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-kala-blue"
                     >
                         {product.name}
