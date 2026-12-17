@@ -2,6 +2,7 @@
 
 namespace App\Services\Checkout;
 
+use App\Enums\OrderStatus;
 use App\Models\Coupon;
 use App\Models\User;
 use App\Models\UserAddress;
@@ -29,7 +30,7 @@ class Checkout
 {
     public const PAYMENT_METHOD = 'COD';
 
-    public const INITIAL_STATUS = 'PENDING';
+    public const INITIAL_STATUS = OrderStatus::Pending->value;
 
     public function __construct(
         private CustomerCart $cart,
