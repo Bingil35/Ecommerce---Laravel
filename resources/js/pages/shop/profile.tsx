@@ -1,4 +1,4 @@
-import { Head, Link, router, useHttp, usePage } from '@inertiajs/react';
+import { Head, Link, useHttp, usePage } from '@inertiajs/react';
 import { LoaderCircle, Save, Store } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
@@ -9,7 +9,7 @@ import { ShopImages } from '@/components/shop/shop-images';
 import { Button } from '@/components/ui/button';
 import { apiErrorHandlers } from '@/lib/api-form';
 import { focusFirstError } from '@/lib/auth-form';
-import { SHOP_FIELD_ORDER, shopFormData } from '@/lib/shop';
+import { SHOP_FIELD_ORDER, shopFormData, updateShopProp } from '@/lib/shop';
 import { shopRegistration } from '@/routes';
 import { update } from '@/routes/api/shop-owner/shop';
 import { edit } from '@/routes/shop-owner/shop';
@@ -61,8 +61,15 @@ function ProfileForm({ shop }: { shop: Shop }) {
             onSuccess: ({ message, data }) => {
                 // Dùng lại dữ liệu đã được backend chuẩn hóa (bỏ khoảng trắng, email mặc định).
                 form.setData(shopFormData(data));
-                router.flushAll();
-                router.replaceProp('shop', data);
+                updateShopProp(data.id, {
+                    shopName: data.shopName,
+                    phone: data.phone,
+                    email: data.email,
+                    address: data.address,
+                    addressProvince: data.addressProvince,
+                    addressWard: data.addressWard,
+                    addressDetail: data.addressDetail,
+                });
                 toast.success(message);
             },
             onError: (errors) => focusFirstError(errors, SHOP_FIELD_ORDER),

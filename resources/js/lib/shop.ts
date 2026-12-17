@@ -1,4 +1,15 @@
+import { router } from '@inertiajs/react';
 import type { Shop, ShopFormData, ShopStatus } from '@/types';
+
+/** Áp dụng các trường vừa lưu lên dữ liệu mới nhất của trang. */
+export function updateShopProp(shopId: string, changes: Partial<Shop>): void {
+    router.flushAll();
+    router.replaceProp<{ shop?: Shop | null }>(
+        'shop',
+        (_: unknown, { shop }: { shop?: Shop | null }) =>
+            shop?.id === shopId ? { ...shop, ...changes } : shop,
+    );
+}
 
 /** Thứ tự trường trên form, dùng để đưa focus vào lỗi đầu tiên. */
 export const SHOP_FIELD_ORDER = [
@@ -14,6 +25,8 @@ export const SHOP_STATUS_LABELS: Record<ShopStatus, string> = {
     PENDING: 'Chờ duyệt',
     ACTIVE: 'Đang hoạt động',
     REJECTED: 'Bị từ chối',
+    PAUSED: 'Tạm nghỉ',
+    SUSPENDED: 'Bị đình chỉ',
     CLOSED: 'Đã đóng',
 };
 

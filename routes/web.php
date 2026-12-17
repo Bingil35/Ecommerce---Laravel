@@ -1,9 +1,13 @@
 <?php
 
+use App\Http\Controllers\Admin\ProductReviewController;
+use App\Http\Controllers\ProductMediaController;
 use App\Http\Controllers\Shop\ShopPageController;
+use App\Http\Controllers\StorefrontController;
 use Illuminate\Support\Facades\Route;
 
-Route::inertia('/', 'welcome')->name('home');
+Route::get('/', StorefrontController::class)->name('home');
+Route::get('product-media/{media}', ProductMediaController::class)->whereUuid('media')->name('product-media');
 
 // Công khai: phải đọc được khi chưa đăng nhập (liên kết từ form đăng ký).
 Route::inertia('dieu-khoan-su-dung', 'legal/terms')->name('terms');
@@ -33,11 +37,16 @@ Route::middleware(['auth', 'active', 'verified'])->group(function () {
 
 Route::middleware(['auth', 'active', 'verified', 'role:ADMIN'])->prefix('admin')->name('admin.')->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
+    require __DIR__.'/admin-catalog.php';
+    Route::get('product-reviews', [ProductReviewController::class, 'index'])->name('product-reviews.index');
+    Route::get('product-reviews/{product}', [ProductReviewController::class, 'show'])->whereUuid('product')->name('product-reviews.show');
+    Route::patch('product-reviews/{product}', [ProductReviewController::class, 'decide'])->whereUuid('product')->name('product-reviews.decide');
 });
 
 Route::middleware(['auth', 'active', 'verified', 'role:SHOP_OWNER'])->prefix('shop-owner')->name('shop-owner.')->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
     Route::get('shop', [ShopPageController::class, 'edit'])->name('shop.edit');
+    require __DIR__.'/catalog.php';
 });
 
 // API JSON cho các trang React cùng domain: dùng phiên đăng nhập và CSRF của nhóm web, không cần token.
@@ -47,3 +56,5 @@ Route::middleware(['auth', 'active', 'verified'])->prefix('api')->name('api.')->
 
 require __DIR__.'/auth.php';
 require __DIR__.'/settings.php';
+require __DIR__.'/admin-management.php';
+require __DIR__.'/customer-addresses.php';

@@ -98,6 +98,36 @@ class ShopApiTest extends TestCase
         $this->assertDatabaseHas('shops', ['owner_user_id' => $user->id, 'status' => 'PENDING']);
     }
 
+    public function test_registration_retries_when_the_selected_slug_is_taken(): void
+    {
+        $user = $this->userWithRole('CUSTOMER');
+        $existing = Shop::factory()->create(['slug' => 'cua-hang-do-go']);
+        $attempts = 0;
+
+        Shop::creating(function (Shop $shop) use ($existing, &$attempts): void {
+            if (++$attempts === 1) {
+                // Mô phỏng slug đã chọn nhưng bị yêu cầu khác lấy trước lúc ghi.
+                $shop->slug = $existing->slug;
+            }
+        });
+
+        $this->actingAs($user)
+            ->postJson('/api/customer/shop-registration', $this->validPayload())
+            ->assertCreated()
+            ->assertJsonPath('data.shop.slug', 'cua-hang-do-go-2');
+
+        $this->assertSame(2, $attempts);
+        $this->assertDatabaseCount('shops', 2);
+    }
+
+    public function test_registration_rejects_a_name_that_cannot_produce_a_slug(): void
+    {
+        $this->actingAs($this->userWithRole('CUSTOMER'))
+            ->postJson('/api/customer/shop-registration', $this->validPayload(['shopName' => '!!!']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('shopName');
+    }
+
     public function test_registering_a_second_shop_returns_a_readable_error()
     {
         $user = $this->userWithRole('CUSTOMER');
@@ -177,6 +207,26 @@ class ShopApiTest extends TestCase
             ->assertJsonPath('data.logoUrl', '/storage/shops/1/logo-new.png');
 
         $this->assertSame(ShopStatus::Active, $shop->fresh()?->status);
+    }
+
+    public function test_the_owner_can_update_contact_details_of_a_shop_with_a_legacy_name(): void
+    {
+        $owner = $this->userWithRole('SHOP_OWNER');
+        $shop = Shop::factory()->for($owner, 'owner')->active()->create([
+            'shop_name' => '!!!',
+            'slug' => 'shop',
+        ]);
+
+        $this->actingAs($owner)
+            ->putJson('/api/shop-owner/shop/me', $this->validPayload([
+                'shopName' => '!!!',
+                'phone' => '0987654321',
+            ]))
+            ->assertOk()
+            ->assertJsonPath('data.shopName', '!!!')
+            ->assertJsonPath('data.slug', 'shop');
+
+        $this->assertDatabaseHas('shops', ['id' => $shop->id, 'phone' => '0987654321']);
     }
 
     public function test_the_owner_can_upload_a_logo()

@@ -1,5 +1,13 @@
 import { Link, usePage } from '@inertiajs/react';
-import { BookOpen, FolderGit2, LayoutGrid, Store } from 'lucide-react';
+import {
+    BookOpen,
+    ClipboardCheck,
+    FolderGit2,
+    LayoutGrid,
+    Package,
+    Store,
+    Users,
+} from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
@@ -14,35 +22,21 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { dashboard, shopRegistration } from '@/routes';
+import { index as catalog } from '@/routes/admin/catalog';
+import { index as reviews } from '@/routes/admin/product-reviews';
+import { index as managedShops } from '@/routes/admin/shops';
+import { index as managedUsers } from '@/routes/admin/users';
+import { index as products } from '@/routes/shop-owner/products';
 import { edit as editShop } from '@/routes/shop-owner/shop';
-import type { NavItem, RoleName } from '@/types';
+import type { NavItem } from '@/types';
 
-/** Chỉ để hiển thị; quyền truy cập thật do middleware `role:` ở backend kiểm tra. */
-function mainNavItems(roles: RoleName[]): NavItem[] {
-    const items: NavItem[] = [
-        {
-            title: 'Dashboard',
-            href: dashboard(),
-            icon: LayoutGrid,
-        },
-    ];
-
-    if (roles.includes('SHOP_OWNER')) {
-        items.push({
-            title: 'Cửa hàng của tôi',
-            href: editShop(),
-            icon: Store,
-        });
-    } else if (roles.includes('CUSTOMER') && !roles.includes('ADMIN')) {
-        items.push({
-            title: 'Đăng ký bán hàng',
-            href: shopRegistration(),
-            icon: Store,
-        });
-    }
-
-    return items;
-}
+const mainNavItems: NavItem[] = [
+    {
+        title: 'Dashboard',
+        href: dashboard(),
+        icon: LayoutGrid,
+    },
+];
 
 const footerNavItems: NavItem[] = [
     {
@@ -59,6 +53,43 @@ const footerNavItems: NavItem[] = [
 
 export function AppSidebar() {
     const { auth } = usePage().props;
+    const items = auth.roles.includes('SHOP_OWNER')
+        ? [
+              ...mainNavItems,
+              { title: 'Cửa hàng của tôi', href: editShop(), icon: Store },
+              { title: 'Danh mục sản phẩm', href: products(), icon: Package },
+          ]
+        : [...mainNavItems];
+    if (
+        auth.roles.includes('CUSTOMER') &&
+        !auth.roles.includes('SHOP_OWNER') &&
+        !auth.roles.includes('ADMIN')
+    ) {
+        items.push({
+            title: 'Đăng ký bán hàng',
+            href: shopRegistration(),
+            icon: Store,
+        });
+    }
+
+    if (auth.roles.includes('ADMIN')) {
+        items.push({
+            title: 'Quản lý tài khoản',
+            href: managedUsers(),
+            icon: Users,
+        });
+        items.push({
+            title: 'Quản lý cửa hàng',
+            href: managedShops(),
+            icon: Store,
+        });
+        items.push({ title: 'Quản lý nội dung', href: catalog(), icon: Store });
+        items.push({
+            title: 'Duyệt sản phẩm',
+            href: reviews(),
+            icon: ClipboardCheck,
+        });
+    }
 
     return (
         <Sidebar collapsible="icon" variant="inset">
@@ -75,7 +106,7 @@ export function AppSidebar() {
             </SidebarHeader>
 
             <SidebarContent>
-                <NavMain items={mainNavItems(auth.roles)} />
+                <NavMain items={items} />
             </SidebarContent>
 
             <SidebarFooter>

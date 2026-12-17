@@ -7,6 +7,8 @@ const styles: Record<ShopStatus, string> = {
         'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
     ACTIVE: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200',
     REJECTED: 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200',
+    PAUSED: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
+    SUSPENDED: 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200',
     CLOSED: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200',
 };
 

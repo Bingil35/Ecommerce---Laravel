@@ -1,4 +1,4 @@
-import { router, useHttp } from '@inertiajs/react';
+import { useHttp } from '@inertiajs/react';
 import { ImagePlus, LoaderCircle, Store } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
@@ -7,6 +7,7 @@ import { FormAlert } from '@/components/shop/form-alert';
 import { ShopStatusBadge } from '@/components/shop/shop-status-badge';
 import { Button } from '@/components/ui/button';
 import { apiErrorHandlers } from '@/lib/api-form';
+import { updateShopProp } from '@/lib/shop';
 import { cn } from '@/lib/utils';
 import { images } from '@/routes/api/shop-owner/shop';
 import type { ApiResponse, Shop } from '@/types';
@@ -54,8 +55,8 @@ export function ShopImages({ shop }: { shop: Shop }) {
         form.transform(() => ({ file, kind }));
         form.submit(images(), {
             onSuccess: ({ message, data }) => {
-                router.flushAll();
-                router.replaceProp('shop', data);
+                const field = kind === 'logo' ? 'logoUrl' : 'bannerUrl';
+                updateShopProp(data.id, { [field]: data[field] });
                 toast.success(message);
             },
             onError: (errors) =>

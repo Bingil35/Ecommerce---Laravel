@@ -129,6 +129,16 @@ const results: Record<
         description:
             'Vui lòng liên hệ quản trị viên để biết lý do và cách xử lý.',
     },
+    PAUSED: {
+        icon: Clock,
+        title: 'Cửa hàng đang tạm nghỉ',
+        description: 'Cửa hàng hiện không bán hàng.',
+    },
+    SUSPENDED: {
+        icon: CircleX,
+        title: 'Cửa hàng bị đình chỉ',
+        description: 'Vui lòng liên hệ quản trị viên để được hỗ trợ.',
+    },
     CLOSED: {
         icon: Store,
         title: 'Cửa hàng đã đóng',

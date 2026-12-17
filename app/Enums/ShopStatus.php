@@ -16,6 +16,20 @@ enum ShopStatus: string
     /** Admin từ chối hồ sơ đăng ký. */
     case Rejected = 'REJECTED';
 
-    /** Đã đóng hoặc bị khóa. */
+    case Paused = 'PAUSED';
+
+    case Suspended = 'SUSPENDED';
+
+    /** Ngừng hoạt động vĩnh viễn. */
     case Closed = 'CLOSED';
+
+    public function canToggleSellingPause(): bool
+    {
+        return $this === self::Active || $this === self::Paused;
+    }
+
+    public function isRestricted(): bool
+    {
+        return $this === self::Suspended || $this === self::Closed;
+    }
 }

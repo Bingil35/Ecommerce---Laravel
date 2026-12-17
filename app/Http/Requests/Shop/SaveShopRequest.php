@@ -39,7 +39,8 @@ class SaveShopRequest extends FormRequest
                 'string',
                 'max:255',
                 function (string $attribute, mixed $value, Closure $fail): void {
-                    if (is_string($value) && Str::slug($value) === '') {
+                    // Chỉ cần tạo slug khi đăng ký; cập nhật giữ nguyên slug đã có.
+                    if ($this->isMethod('POST') && is_string($value) && Str::slug($value) === '') {
                         $fail('Tên cửa hàng không hợp lệ.');
                     }
                 },

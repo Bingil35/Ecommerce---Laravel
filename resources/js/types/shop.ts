@@ -1,5 +1,11 @@
 /** Khớp App\Enums\ShopStatus. */
-export type ShopStatus = 'PENDING' | 'ACTIVE' | 'REJECTED' | 'CLOSED';
+export type ShopStatus =
+    | 'PENDING'
+    | 'ACTIVE'
+    | 'REJECTED'
+    | 'PAUSED'
+    | 'SUSPENDED'
+    | 'CLOSED';
 
 /** Khớp App\Http\Resources\ShopResource. */
 export type Shop = {
