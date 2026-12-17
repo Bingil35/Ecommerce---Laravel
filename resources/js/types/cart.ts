@@ -59,3 +59,62 @@ export type CheckedVoucher = {
     discountAmount: string;
     total: string;
 };
+
+/** /api/customer/checkout/preview (App\Services\Checkout\Checkout), SCRUM-91. */
+export type CheckoutShop = {
+    shop: { id: string; name: string; slug: string };
+    items: CartItem[];
+    subtotal: string;
+    voucher: { code: string; discountAmount: string } | null;
+    voucherError: string | null;
+    discountAmount: string;
+    total: string;
+};
+
+export type CheckoutPreview = {
+    shops: CheckoutShop[];
+    itemCount: number;
+    subtotal: string;
+    discountAmount: string;
+    total: string;
+};
+
+/** POST /api/customer/orders. */
+export type PlacedOrder = {
+    orderId: string;
+    orderCode: string;
+    subtotal: string;
+    discountAmount: string;
+    total: string;
+    paymentMethod: 'COD';
+};
+
+/** Props của trang đặt hàng thành công. */
+export type OrderSummary = {
+    id: string;
+    orderCode: string;
+    createdAt: string;
+    paymentMethod: string;
+    subtotal: string;
+    discountAmount: string;
+    total: string;
+    address: {
+        recipientName: string | null;
+        recipientPhone: string | null;
+        line: string;
+    } | null;
+    suborders: {
+        id: string;
+        shopName: string;
+        status: string;
+        subtotal: string;
+        discountAmount: string;
+        total: string;
+        items: {
+            productName: string;
+            price: string;
+            quantity: number;
+            total: string;
+        }[];
+    }[];
+};

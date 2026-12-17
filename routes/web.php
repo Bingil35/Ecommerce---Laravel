@@ -63,3 +63,4 @@ require __DIR__.'/shop-vouchers.php';
 require __DIR__.'/admin-management.php';
 require __DIR__.'/customer-addresses.php';
 require __DIR__.'/customer-cart.php';
+require __DIR__.'/customer-orders.php';

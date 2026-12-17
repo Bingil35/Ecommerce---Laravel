@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
+import { Button } from '@/components/ui/button';
 import { ImageOff, ShoppingBag, Store, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { CartVoucherBox } from '@/components/storefront/cart-voucher-box';
 import { QuantityStepper } from '@/components/storefront/quantity-stepper';
@@ -8,7 +9,8 @@ import { StorefrontShell } from '@/components/storefront/storefront-shell';
 import { cartRequest, errorMessage } from '@/lib/cart-api';
 import { formatNumber, formatPrice } from '@/lib/storefront';
 import { cn } from '@/lib/utils';
-import { products } from '@/routes';
+import { checkout, products } from '@/routes';
+import { show } from '@/routes/api/customer/cart';
 import { destroy, update } from '@/routes/api/customer/cart/items';
 import { validate } from '@/routes/api/customer/coupons';
 import { show as productPage } from '@/routes/products';
@@ -25,6 +27,14 @@ export default function CartPage({ cart }: { cart: Cart }) {
         {},
     );
     const [busyItem, setBusyItem] = useState<string | null>(null);
+
+    // Trang có thể được khôi phục từ lịch sử trình duyệt (nút Back sau khi đặt hàng, tab khác vừa sửa giỏ):
+    // luôn tải lại giỏ hiện tại thay vì tin vào props cũ.
+    useEffect(() => {
+        cartRequest<Cart>(show.url())
+            .then((current) => router.replaceProp('cart', current))
+            .catch(() => undefined);
+    }, []);
     // Trong lúc kiểm tra lại voucher, không hiện số tiền giảm cũ.
     const [rechecking, setRechecking] = useState(false);
 
@@ -97,6 +107,9 @@ export default function CartPage({ cart }: { cart: Cart }) {
         0,
     );
     const total = Math.max(0, toCents(cart.subtotal) - discount);
+    const purchasable = cart.shops.flatMap((group) =>
+        group.items.filter((item) => item.purchasable).map((item) => item.id),
+    );
 
     return (
         <>
@@ -177,8 +190,40 @@ export default function CartPage({ cart }: { cart: Cart }) {
                                         </dd>
                                     </div>
                                 </dl>
+                                <Button
+                                    asChild={
+                                        purchasable.length > 0 && !rechecking
+                                    }
+                                    disabled={
+                                        purchasable.length === 0 || rechecking
+                                    }
+                                    className="h-11 w-full rounded-full bg-kala-blue text-white hover:bg-kala-blue-hover"
+                                >
+                                    {purchasable.length > 0 && !rechecking ? (
+                                        <Link
+                                            href={checkout({
+                                                query: {
+                                                    items: purchasable,
+                                                    coupons: Object.fromEntries(
+                                                        Object.values(
+                                                            vouchers,
+                                                        ).map((voucher) => [
+                                                            voucher.shopId,
+                                                            voucher.code,
+                                                        ]),
+                                                    ),
+                                                },
+                                            })}
+                                        >
+                                            Mua hàng (
+                                            {formatNumber(cart.itemCount)})
+                                        </Link>
+                                    ) : (
+                                        <span>Mua hàng</span>
+                                    )}
+                                </Button>
                                 <p className="text-xs leading-5 text-kala-muted">
-                                    Chỉ tính các sản phẩm còn mua được. Giá, tồn
+                                    Chỉ đặt các sản phẩm còn mua được. Giá, tồn
                                     kho và voucher được kiểm tra lại khi đặt
                                     hàng.
                                 </p>
