@@ -1,5 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
+import { useRef } from 'react';
 import type { FormEvent } from 'react';
 import MediaEditor from '@/components/products/media-editor';
 import type { Media } from '@/components/products/media-editor';
@@ -7,6 +8,7 @@ import { states } from '@/components/products/product-list';
 import Variants, { emptyVariant } from '@/components/products/variants';
 import type { Option, Variant } from '@/components/products/variants';
 import { Button } from '@/components/ui/button';
+import { useAdminFeedback } from '@/hooks/use-admin-feedback';
 import { Input } from '@/components/ui/input';
 import { index as reviews, decide } from '@/routes/admin/product-reviews';
 import { index, store, update } from '@/routes/shop-owner/products';
@@ -34,10 +36,18 @@ type Props = {
     limits?: { file: number; request: number };
 };
 function Review({ product }: { product: Product }) {
+    useAdminFeedback();
+    const sending = useRef(false);
     const form = useForm({ note: '', revision: product.revision });
     function send(status: 'ACTIVE' | 'REJECTED') {
+        if (sending.current || form.processing) return;
+        sending.current = true;
         form.transform((data) => ({ ...data, status }));
-        form.patch(decide.url(product.id));
+        form.patch(decide.url(product.id), {
+            onFinish: () => {
+                sending.current = false;
+            },
+        });
     }
     return (
         <section className="space-y-3 rounded-xl border p-4">
