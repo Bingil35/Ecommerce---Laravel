@@ -6,6 +6,8 @@ import {
     LayoutGrid,
     Package,
     Store,
+    TicketPercent,
+    Users,
 } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
@@ -20,10 +22,14 @@ import {
     SidebarMenuButton,
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { dashboard } from '@/routes';
+import { dashboard, shopRegistration } from '@/routes';
 import { index as catalog } from '@/routes/admin/catalog';
 import { index as reviews } from '@/routes/admin/product-reviews';
+import { index as managedShops } from '@/routes/admin/shops';
+import { index as managedUsers } from '@/routes/admin/users';
+import { index as coupons } from '@/routes/shop-owner/coupons';
 import { index as products } from '@/routes/shop-owner/products';
+import { edit as editShop } from '@/routes/shop-owner/shop';
 import type { NavItem } from '@/types';
 
 const mainNavItems: NavItem[] = [
@@ -52,10 +58,38 @@ export function AppSidebar() {
     const items = auth.roles.includes('SHOP_OWNER')
         ? [
               ...mainNavItems,
+              { title: 'Cửa hàng của tôi', href: editShop(), icon: Store },
               { title: 'Danh mục sản phẩm', href: products(), icon: Package },
+              {
+                  title: 'Voucher của shop',
+                  href: coupons(),
+                  icon: TicketPercent,
+              },
           ]
         : [...mainNavItems];
+    if (
+        auth.roles.includes('CUSTOMER') &&
+        !auth.roles.includes('SHOP_OWNER') &&
+        !auth.roles.includes('ADMIN')
+    ) {
+        items.push({
+            title: 'Đăng ký bán hàng',
+            href: shopRegistration(),
+            icon: Store,
+        });
+    }
+
     if (auth.roles.includes('ADMIN')) {
+        items.push({
+            title: 'Quản lý tài khoản',
+            href: managedUsers(),
+            icon: Users,
+        });
+        items.push({
+            title: 'Quản lý cửa hàng',
+            href: managedShops(),
+            icon: Store,
+        });
         items.push({ title: 'Quản lý nội dung', href: catalog(), icon: Store });
         items.push({
             title: 'Duyệt sản phẩm',

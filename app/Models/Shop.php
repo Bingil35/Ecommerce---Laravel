@@ -32,6 +32,7 @@ use Illuminate\Support\Str;
  * @property int $rating_count
  * @property int $followers_count
  * @property ShopStatus $status
+ * @property string|null $review_note
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read User|null $owner

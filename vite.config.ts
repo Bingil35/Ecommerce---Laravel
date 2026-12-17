@@ -4,13 +4,17 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
 import { bunny } from 'laravel-vite-plugin/fonts';
-import { defineConfig, lazyPlugins } from 'vite-plus';
+import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus';
 
 // Vitest (npm test) chỉ chạy unit test TypeScript thuần nên bỏ các plugin build; laravel-vite-plugin còn
 // từ chối chạy khi có biến CI ("should not run the Vite HMR server in CI").
 const testing = process.env.VITEST !== undefined;
 
 export default defineConfig({
+    test: {
+        // These suites are run separately by `npm run test:frontend` (node --test).
+        exclude: [...configDefaults.exclude, 'tests/Frontend/**'],
+    },
     plugins: testing
         ? []
         : lazyPlugins(() => [
