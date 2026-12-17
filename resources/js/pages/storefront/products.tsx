@@ -1,10 +1,12 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { ChevronLeft, ChevronRight, CircleAlert, RotateCw } from 'lucide-react';
+import { BrandFilter } from '@/components/storefront/brand-filter';
 import {
     CategoryBreadcrumb,
     SubcategoryChips,
     categoryTrail,
 } from '@/components/storefront/category-nav';
+import type { KeptFilters } from '@/components/storefront/category-nav';
 import { LoadError } from '@/components/storefront/load-error';
 import {
     ProductGrid,
@@ -15,10 +17,16 @@ import { Button } from '@/components/ui/button';
 import { usePublicApi } from '@/hooks/use-public-api';
 import { products } from '@/routes';
 import {
+    brands as brandsApi,
     categories as categoriesApi,
     products as productsApi,
 } from '@/routes/api/public';
-import type { PublicCategory, PublicPage, PublicProduct } from '@/types';
+import type {
+    PublicBrand,
+    PublicCategory,
+    PublicPage,
+    PublicProduct,
+} from '@/types';
 
 const PER_PAGE = 24;
 const FILTERS = ['category', 'brand', 'shop', 'featured', 'sort'] as const;
@@ -39,6 +47,18 @@ function readFilters(url: string): Filters {
     return filters;
 }
 
+/** Bỏ các khóa này khỏi bộ lọc (đổi danh mục hoặc thương hiệu thì về trang 1). */
+function without(filters: Filters, ...keys: (keyof Filters)[]): KeptFilters {
+    const rest: KeptFilters = {};
+    for (const [key, value] of Object.entries(filters)) {
+        if (value && !keys.includes(key as keyof Filters)) {
+            rest[key] = value;
+        }
+    }
+
+    return rest;
+}
+
 export default function ProductList() {
     const filters = readFilters(usePage().url);
     const page = Number(filters.page ?? 1);
@@ -46,6 +66,20 @@ export default function ProductList() {
         productsApi.url({ query: { ...filters, perPage: PER_PAGE } }),
     );
     const tree = usePublicApi<PublicCategory[]>(categoriesApi.url());
+    const brands = usePublicApi<PublicBrand[]>(brandsApi.url());
+    // Đổi danh mục giữ thương hiệu và các bộ lọc khác; đổi thương hiệu giữ danh mục.
+    const keepForCategory = without(filters, 'category', 'page');
+    const brandHref = (slug?: string) =>
+        products({
+            query: {
+                ...without(filters, 'brand', 'page'),
+                ...(slug ? { brand: slug } : {}),
+            },
+        });
+    const selectedBrands = (filters.brand ?? '')
+        .split(',')
+        .map((slug) => slug.trim())
+        .filter(Boolean);
     const trail =
         filters.category && tree.data
             ? categoryTrail(tree.data, filters.category)
@@ -56,10 +90,11 @@ export default function ProductList() {
     const treeFailed = filters.category !== undefined && tree.error !== null;
     const firstItem = list.data?.items[0];
     const brandName =
-        filters.brand &&
-        !filters.brand.includes(',') &&
-        firstItem?.brand?.slug === filters.brand
-            ? firstItem.brand.name
+        selectedBrands.length === 1
+            ? (brands.data?.find((b) => b.slug === selectedBrands[0])?.name ??
+              (firstItem?.brand?.slug === selectedBrands[0]
+                  ? firstItem.brand.name
+                  : undefined))
             : undefined;
     // 404 do slug danh mục, thương hiệu hoặc cửa hàng sai: API nói rõ là cái nào.
     const notFound =
@@ -68,6 +103,9 @@ export default function ProductList() {
             : undefined;
     const title =
         notFound ??
+        (category && brandName
+            ? `${category.name} · ${brandName}`
+            : undefined) ??
         category?.name ??
         (treeFailed ? 'Sản phẩm theo danh mục' : undefined) ??
         brandName ??
@@ -88,7 +126,10 @@ export default function ProductList() {
             <StorefrontShell>
                 <section aria-labelledby="product-list" className="space-y-6">
                     <header className="space-y-2">
-                        <CategoryBreadcrumb trail={trail} />
+                        <CategoryBreadcrumb
+                            trail={trail}
+                            keep={keepForCategory}
+                        />
                         <h1
                             id="product-list"
                             className="text-2xl font-bold text-kala-navy sm:text-3xl"
@@ -127,8 +168,20 @@ export default function ProductList() {
                                 </Button>
                             </div>
                         ) : (
-                            <SubcategoryChips trail={trail} />
+                            <SubcategoryChips
+                                trail={trail}
+                                keep={keepForCategory}
+                            />
                         )}
+
+                        <BrandFilter
+                            brands={brands.data}
+                            loading={brands.loading}
+                            failed={brands.error !== null}
+                            onRetry={brands.retry}
+                            selected={selectedBrands}
+                            hrefFor={brandHref}
+                        />
 
                         {pagination && (
                             <p className="text-sm text-kala-muted">

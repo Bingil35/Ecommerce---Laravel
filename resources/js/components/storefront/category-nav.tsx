@@ -22,19 +22,29 @@ export function categoryTrail(
     return [];
 }
 
-const categoryHref = (slug?: string) =>
-    products(slug ? { query: { category: slug } } : undefined);
+/** Bộ lọc khác danh mục (thương hiệu, cửa hàng, ...) giữ nguyên khi chuyển danh mục. */
+export type KeptFilters = Record<string, string>;
+
+/** Link tới danh mục, giữ các bộ lọc khác và về trang 1 (keep không chứa category, page). */
+export const categoryHref = (slug?: string, keep: KeptFilters = {}) =>
+    products({ query: slug ? { ...keep, category: slug } : keep });
 
 const crumb =
     'rounded-sm outline-none hover:text-kala-blue focus-visible:ring-2 focus-visible:ring-kala-blue';
 
-export function CategoryBreadcrumb({ trail }: { trail: PublicCategory[] }) {
+export function CategoryBreadcrumb({
+    trail,
+    keep,
+}: {
+    trail: PublicCategory[];
+    keep?: KeptFilters;
+}) {
     const items = [
         { label: 'Kala', href: home() },
-        { label: 'Sản phẩm', href: categoryHref() },
+        { label: 'Sản phẩm', href: categoryHref(undefined, keep) },
         ...trail.map((node) => ({
             label: node.name,
-            href: categoryHref(node.slug),
+            href: categoryHref(node.slug, keep),
         })),
     ];
 
@@ -60,17 +70,23 @@ export function CategoryBreadcrumb({ trail }: { trail: PublicCategory[] }) {
     );
 }
 
-const chip =
+export const chip =
     'shrink-0 rounded-full border px-3 py-1 text-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-kala-blue';
-const chipIdle =
+export const chipIdle =
     'border-kala-field-border bg-white text-kala-navy hover:border-kala-blue hover:text-kala-blue';
-const chipActive = 'border-kala-blue bg-kala-blue text-white';
+export const chipActive = 'border-kala-blue bg-kala-blue text-white';
 
 /**
  * Danh mục cha: "Tất cả" + các con. Danh mục lá: "Tất cả" của cha + các anh em,
  * để chuyển qua lại không cần quay lại.
  */
-export function SubcategoryChips({ trail }: { trail: PublicCategory[] }) {
+export function SubcategoryChips({
+    trail,
+    keep,
+}: {
+    trail: PublicCategory[];
+    keep?: KeptFilters;
+}) {
     const current = trail.at(-1);
     if (!current) {
         return null;
@@ -95,7 +111,7 @@ export function SubcategoryChips({ trail }: { trail: PublicCategory[] }) {
             {chips.map(({ slug, label }) => (
                 <Link
                     key={slug}
-                    href={categoryHref(slug)}
+                    href={categoryHref(slug, keep)}
                     aria-current={slug === current.slug ? 'page' : undefined}
                     className={cn(
                         chip,
