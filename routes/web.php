@@ -56,5 +56,6 @@ Route::middleware(['auth', 'active', 'verified'])->prefix('api')->name('api.')->
 
 require __DIR__.'/auth.php';
 require __DIR__.'/settings.php';
+require __DIR__.'/shop-vouchers.php';
 require __DIR__.'/admin-management.php';
 require __DIR__.'/customer-addresses.php';

@@ -6,6 +6,7 @@ import {
     LayoutGrid,
     Package,
     Store,
+    TicketPercent,
     Users,
 } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
@@ -26,6 +27,7 @@ import { index as catalog } from '@/routes/admin/catalog';
 import { index as reviews } from '@/routes/admin/product-reviews';
 import { index as managedShops } from '@/routes/admin/shops';
 import { index as managedUsers } from '@/routes/admin/users';
+import { index as coupons } from '@/routes/shop-owner/coupons';
 import { index as products } from '@/routes/shop-owner/products';
 import { edit as editShop } from '@/routes/shop-owner/shop';
 import type { NavItem } from '@/types';
@@ -58,6 +60,11 @@ export function AppSidebar() {
               ...mainNavItems,
               { title: 'Cửa hàng của tôi', href: editShop(), icon: Store },
               { title: 'Danh mục sản phẩm', href: products(), icon: Package },
+              {
+                  title: 'Voucher của shop',
+                  href: coupons(),
+                  icon: TicketPercent,
+              },
           ]
         : [...mainNavItems];
     if (
