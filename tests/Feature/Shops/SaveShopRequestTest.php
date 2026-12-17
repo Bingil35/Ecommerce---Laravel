@@ -16,7 +16,7 @@ class SaveShopRequestTest extends TestCase
      */
     private function errorsFor(array $input): array
     {
-        $request = new SaveShopRequest;
+        $request = SaveShopRequest::create('/api/customer/shop-registration', 'POST', $input);
 
         return Validator::make($input, $request->rules(), $request->messages())->errors()->toArray();
     }

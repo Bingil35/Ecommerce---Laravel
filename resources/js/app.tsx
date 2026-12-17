@@ -5,9 +5,8 @@ import { initializeTheme } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
 import SettingsLayout from '@/layouts/settings/layout';
-import { SESSION_EXPIRED_KEY } from '@/lib/auth-config';
+import { redirectToExpiredLogin } from '@/lib/api-form';
 import { isSessionExpired } from '@/lib/auth-form';
-import { login } from '@/routes';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
 
@@ -49,8 +48,7 @@ router.on('httpException', (event) => {
     }
 
     event.preventDefault();
-    sessionStorage.setItem(SESSION_EXPIRED_KEY, String(Date.now()));
-    window.location.assign(login.url());
+    redirectToExpiredLogin();
 });
 
 // This will set light / dark mode on load...

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\ShopStatus;
 use App\Models\Shop;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -35,7 +36,7 @@ class ShopService
      */
     public function register(User $owner, array $data): Shop
     {
-        return DB::transaction(function () use ($owner, $data): Shop {
+        $createShop = function () use ($owner, $data): Shop {
             // Khóa dòng user để hai request đăng ký cùng lúc không tạo ra hai cửa hàng.
             User::query()->whereKey($owner->getKey())->lockForUpdate()->first();
 
@@ -52,7 +53,28 @@ class ShopService
             $shop->save();
 
             return $shop;
-        });
+        };
+
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return DB::transaction($createShop, 3);
+            } catch (UniqueConstraintViolationException $exception) {
+                $message = (string) ($exception->errorInfo[2] ?? '');
+
+                if (! str_contains($message, 'shops_slug_unique')
+                    && ! str_ends_with($message, 'UNIQUE constraint failed: shops.slug')) {
+                    throw $exception;
+                }
+
+                if ($attempt === 3) {
+                    throw ValidationException::withMessages([
+                        'shop' => 'Chưa thể tạo đường dẫn cho cửa hàng. Vui lòng thử đăng ký lại.',
+                    ]);
+                }
+
+                // Chọn lại slug trong giao dịch mới, sau khi giao dịch trước đã rollback.
+            }
+        }
     }
 
     /**
