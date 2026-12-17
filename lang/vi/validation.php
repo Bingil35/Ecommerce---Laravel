@@ -49,6 +49,7 @@ return [
         'numeric' => 'Trường :attribute phải lớn hơn hoặc bằng :value.',
         'string' => 'Trường :attribute phải có ít nhất :value ký tự.',
     ],
+    'enum' => 'Giá trị đã chọn của :attribute không hợp lệ.',
     'image' => 'Trường :attribute phải là hình ảnh.',
     'in' => 'Giá trị đã chọn của :attribute không hợp lệ.',
     'integer' => 'Trường :attribute phải là số nguyên.',

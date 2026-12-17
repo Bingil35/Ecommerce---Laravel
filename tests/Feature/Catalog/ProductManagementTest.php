@@ -92,15 +92,18 @@ class ProductManagementTest extends TestCase
         $this->get("$root?search=XS")->assertInertia(fn (Assert $page) => $page->where('products.data.0.variant_count', 2));
         $this->get("$root/$id")->assertInertia(fn (Assert $page) => $page->where('product.status', 'PENDING')
             ->where('product.variants.1.values', ['Xanh', 'S'])->where('product.variants.1.stock', 7)
+            ->where('product.variants.1.compare_at_price', fn ($price) => (float) $price === 150.0)
             ->where('product.options.0.values', ['Xanh', 'Đỏ']));
+        $this->assertDatabaseHas('product_variants', ['product_id' => $id, 'sku' => 'XS', 'compare_price' => 150]);
         $this->assertDatabaseCount('inventory_movements', 2);
         $this->patchJson("$root/$id/status", ['status' => 'ACTIVE'])->assertUnprocessable();
         $this->patchJson("/admin/product-reviews/$id", ['status' => 'ACTIVE', 'revision' => 1])->assertForbidden();
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
+        $this->getJson('/api/public/products')->assertJsonCount(0, 'data.items');
         $this->actingAs($this->admin)->get('/admin/product-reviews')->assertInertia(fn (Assert $page) => $page->where('products.data.0.id', $id));
         $this->get("/admin/product-reviews/$id")->assertInertia(fn (Assert $page) => $page->where('review', true));
         $this->patch("/admin/product-reviews/$id", ['status' => 'ACTIVE', 'revision' => 1])->assertSessionHasNoErrors();
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->where('products.data.0.id', $id)->where("prices.$id.price", 123.45));
+        $this->getJson('/api/public/products')->assertJsonPath('data.items.0.id', $id)->assertJsonPath('data.items.0.price', '123.45')
+            ->assertJsonPath('data.items.0.comparePrice', '150.00');
         $this->actingAs($this->owner);
         foreach (['INACTIVE', 'ACTIVE'] as $target) {
             $this->patch("$root/$id/status", ['status' => $target])->assertSessionHasNoErrors();
@@ -130,7 +133,7 @@ class ProductManagementTest extends TestCase
         $data['variants'][] = $this->data()['variants'][1];
         $this->put("$root/$id", $data)->assertSessionHasNoErrors();
         $this->assertSame(2, DB::table('product_variants')->where('product_id', $id)->where('sku', 'DM')->count());
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
+        $this->getJson('/api/public/products')->assertJsonCount(0, 'data.items');
         $this->delete("$root/$id")->assertRedirect()->assertSessionHasNoErrors();
         foreach (['product_options', 'product_option_values', 'variant_option_values'] as $table) {
             $this->assertDatabaseCount($table, 0);
@@ -299,17 +302,20 @@ class ProductManagementTest extends TestCase
         $id = DB::table('products')->sole()->id;
         [$a, $b] = DB::table('product_media')->orderBy('sort_order')->get()->all();
         $this->assertTrue((bool) $b->is_cover);
+        $this->assertNotNull($a->created_at);
+        $this->assertSame("/product-media/$b->id", DB::table('products')->value('thumbnail_url'));
         $this->get("/product-media/$a->id")->assertOk();
         $other = $this->seller();
         $this->actingAs($other)->get("/product-media/$a->id")->assertNotFound();
         $this->post($root, [...$this->data('steal'), 'media' => [['id' => $a->id]], 'cover' => 0])->assertNotFound();
         $this->actingAs($this->admin)->patch("/admin/product-reviews/$id", ['revision' => 1, 'status' => 'ACTIVE'])->assertSessionHasNoErrors();
-        $this->actingAs($other)->get('/')->assertInertia(fn (Assert $page) => $page->where("covers.$id", $b->id));
+        $this->actingAs($other)->getJson('/api/public/products')->assertJsonPath('data.items.0.thumbnailUrl', "/product-media/$b->id");
         $this->get("/product-media/$b->id")->assertOk();
         $this->actingAs($this->owner);
         $data = [...$this->edit($id), 'media' => [['id' => $b->id], ['id' => $a->id]], 'cover' => 1];
         $this->put("$root/$id", $data)->assertSessionHasNoErrors();
         $this->assertDatabaseHas('product_media', ['id' => $a->id, 'sort_order' => 1, 'is_cover' => true]);
+        $this->assertDatabaseHas('products', ['id' => $id, 'thumbnail_url' => "/product-media/$a->id"]);
         $this->actingAs($other)->get("/product-media/$b->id")->assertNotFound();
         $this->actingAs($this->owner);
         $this->put("$root/$id", [...$this->edit($id), 'media' => [['id' => $a->id]], 'cover' => 0])->assertSessionHasNoErrors();
@@ -317,6 +323,7 @@ class ProductManagementTest extends TestCase
         Storage::disk('local')->assertExists($a->path);
         $this->delete("$root/$id")->assertSessionHasNoErrors();
         Storage::disk('local')->assertMissing($a->path);
+        $this->assertDatabaseHas('products', ['id' => $id, 'status' => 'ARCHIVED', 'thumbnail_url' => null]);
     }
 
     public function test_default_variant_and_video_without_cover_can_be_saved_but_video_cannot_be_a_cover(): void
@@ -331,8 +338,9 @@ class ProductManagementTest extends TestCase
         $product = DB::table('products')->sole();
         $this->assertSame('ao-tron', $product->slug);
         $media = DB::table('product_media')->sole();
-        $this->assertSame('video', $media->type);
+        $this->assertSame('video', $media->media_type);
         $this->assertFalse((bool) $media->is_cover);
+        $this->assertNull($product->thumbnail_url);
         $payload['variants'][0]['id'] = DB::table('product_variants')->sole()->id;
         $this->putJson(self::ROOT."/$product->id", [...$payload, 'revision' => 1, 'media' => [['id' => $media->id]], 'cover' => 0])
             ->assertJsonValidationErrors('media');
@@ -347,7 +355,7 @@ class ProductManagementTest extends TestCase
         $path = "products/$id/clip.mp4";
         Storage::disk('local')->put($path, '0123456789');
         DB::table('product_media')->insert([
-            'id' => $media, 'product_id' => $id, 'path' => $path, 'type' => 'video', 'sort_order' => 0,
+            'id' => $media, 'product_id' => $id, 'path' => $path, 'media_type' => 'video', 'sort_order' => 0,
         ]);
         $url = "/product-media/$media";
 

@@ -84,7 +84,8 @@ class ProductModerationTest extends TestCase
         $this->assertDatabaseHas('notifications', ['user_id' => $otherShop->owner_user_id, 'reference_id' => $second]);
         $this->assertSame($before, DB::table('inventories')->orderBy('id')->get()->toJson());
         $this->assertDatabaseCount('notifications', 2);
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->where('products.data', fn ($products) => collect($products)->contains('id', $first)));
+        $this->getJson('/api/public/home')->assertOk()
+            ->assertJsonPath('data.newProducts', fn (array $products) => collect($products)->contains('id', $first));
     }
 
     #[DataProvider('invalidProducts')]
@@ -174,15 +175,16 @@ class ProductModerationTest extends TestCase
     public function test_suspending_shop_or_owner_removes_an_approved_product_from_storefront_without_deleting_it(): void
     {
         $id = $this->product('ACTIVE');
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->where('products.data', fn ($products) => collect($products)->contains('id', $id)));
+        $this->getJson('/api/public/home')->assertOk()->assertJsonPath('data.newProducts.0.id', $id);
         $management = $this->app->make(AccountShopManagement::class);
         $this->patchJson('/api/admin/shops/'.$this->shop->id.'/status', ['status' => 'SUSPENDED', 'note' => 'Tạm ngừng bán',
             'version' => $management->shopData($this->shop)['version']])->assertOk();
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
+        $this->getJson('/api/public/home')->assertOk()->assertJsonCount(0, 'data.newProducts');
         $this->assertDatabaseHas('products', ['id' => $id, 'status' => 'ACTIVE']);
         $this->shop->refresh()->update(['status' => ShopStatus::Active]);
+        $this->getJson('/api/public/home')->assertOk()->assertJsonPath('data.newProducts.0.id', $id);
         $owner = $this->shop->owner;
         $this->patchJson('/api/admin/users/'.$owner->id.'/status', ['status' => 'BANNED', 'version' => $management->userData($owner)['version']])->assertOk();
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
+        $this->getJson('/api/public/home')->assertOk()->assertJsonCount(0, 'data.newProducts');
     }
 }

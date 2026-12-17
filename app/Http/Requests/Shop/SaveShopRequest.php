@@ -18,6 +18,9 @@ use Illuminate\Support\Str;
  */
 class SaveShopRequest extends FormRequest
 {
+    /** Cũng là giới hạn của bộ lọc shopProvince trên storefront. */
+    public const ADDRESS_PROVINCE_MAX = 120;
+
     /**
      * Quyền gọi (khách hàng / chủ shop) do middleware của route và policy kiểm tra.
      */
@@ -48,7 +51,7 @@ class SaveShopRequest extends FormRequest
             'phone' => ['nullable', 'string', 'regex:/^0\d{9}$/'],
             'email' => ['nullable', 'string', 'max:255', 'email'],
             'address' => ['nullable', 'string', 'max:1000'],
-            'addressProvince' => ['nullable', 'string', 'max:120', 'required_with:addressWard,addressDetail'],
+            'addressProvince' => ['nullable', 'string', 'max:'.self::ADDRESS_PROVINCE_MAX, 'required_with:addressWard,addressDetail'],
             'addressWard' => ['nullable', 'string', 'max:160', 'required_with:addressProvince,addressDetail'],
             'addressDetail' => ['nullable', 'string', 'max:1000'],
         ];

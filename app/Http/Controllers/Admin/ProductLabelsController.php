@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class ProductLabelsController extends Controller
@@ -34,7 +35,7 @@ class ProductLabelsController extends Controller
             $current = $products->lockForUpdate()->firstOrFail();
             $mappings = DB::table('product_tag_mappings')->where('product_id', $product);
             // Use a current read on MySQL rather than an earlier transaction snapshot.
-            $currentTagIds = (clone $mappings)->lockForUpdate()->pluck('product_tag_id')->all();
+            $currentTagIds = (clone $mappings)->lockForUpdate()->pluck('tag_id')->all();
             $originalTagIds = $data['original_tag_ids'];
             sort($currentTagIds, SORT_STRING);
             sort($originalTagIds, SORT_STRING);
@@ -49,7 +50,7 @@ class ProductLabelsController extends Controller
             $products->update([...$updates, 'updated_at' => now()]);
             $mappings->delete();
             DB::table('product_tag_mappings')->insert($tags->map(
-                fn (string $tag) => ['product_id' => $product, 'product_tag_id' => $tag],
+                fn (string $tag) => ['id' => (string) Str::uuid(), 'product_id' => $product, 'tag_id' => $tag],
             )->all());
         }, 3);
 

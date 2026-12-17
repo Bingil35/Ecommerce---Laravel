@@ -20,7 +20,7 @@ class ProductMedia
     {
         $old = DB::table('product_media')->where('product_id', $product)->get()->keyBy('id');
         $hasImage = false;
-        $hasCover = false;
+        $coverId = null;
         foreach ($order as $position => $entry) {
             if (count($entry) !== 1) {
                 throw ValidationException::withMessages(['media' => 'Mỗi mục phải là một tệp mới hoặc media hiện có.']);
@@ -29,7 +29,7 @@ class ProductMedia
                 $row = $old->pull($entry['id']);
                 abort_if($row === null, 404);
                 $id = $row->id;
-                $type = $row->type;
+                $type = $row->media_type;
             } else {
                 $index = $entry['upload'];
                 $file = $uploads[$index] ?? null;
@@ -48,18 +48,22 @@ class ProductMedia
                 $created[] = $path;
                 $id = (string) Str::uuid();
                 DB::table('product_media')->insert([
-                    'id' => $id, 'product_id' => $product, 'path' => $path, 'type' => $type, 'sort_order' => $position,
+                    'id' => $id, 'product_id' => $product, 'path' => $path, 'media_type' => $type,
+                    'sort_order' => $position, 'created_at' => now(),
                 ]);
             }
             $hasImage = $hasImage || $type === 'image';
             $isCover = $position === $cover && $type === 'image';
-            $hasCover = $hasCover || $isCover;
+            $coverId = $isCover ? $id : $coverId;
             DB::table('product_media')->where('id', $id)->update(['sort_order' => $position, 'is_cover' => $isCover]);
         }
-        if ($uploads || (($hasImage || $cover !== null) && ! $hasCover)) {
+        if ($uploads || (($hasImage || $cover !== null) && $coverId === null)) {
             throw ValidationException::withMessages(['media' => 'Kiểm tra thứ tự tệp và chọn một ảnh đại diện hợp lệ.']);
         }
         DB::table('product_media')->whereIn('id', $old->keys())->delete();
+        DB::table('products')->where('id', $product)->update([
+            'thumbnail_url' => $coverId === null ? null : route('product-media', $coverId, false),
+        ]);
 
         return $old->pluck('path')->all();
     }

@@ -92,7 +92,7 @@ class ProductManagement
                 DB::table('product_tag_mappings')->whereIn('product_id', $ids)->delete();
                 $products->update([
                     'status' => 'ARCHIVED', 'archive_key' => DB::raw('id'),
-                    'category_id' => null, 'brand_id' => null,
+                    'category_id' => null, 'brand_id' => null, 'thumbnail_url' => null,
                     'updated_at' => now(), 'revision' => DB::raw('revision + 1'),
                 ]);
 

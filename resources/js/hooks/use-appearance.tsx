@@ -37,7 +37,16 @@ const getStoredAppearance = (): Appearance => {
     return (localStorage.getItem('appearance') as Appearance) || 'system';
 };
 
+// Trang storefront luôn sáng; server đánh dấu sẵn để lần tải đầu không bị nháy tối.
+let lightOnly =
+    typeof document !== 'undefined' &&
+    document.documentElement.dataset.lightOnly !== undefined;
+
 const isDarkMode = (appearance: Appearance): boolean => {
+    if (lightOnly) {
+        return false;
+    }
+
     return appearance === 'dark' || (appearance === 'system' && prefersDark());
 };
 
@@ -85,6 +94,11 @@ export function initializeTheme(): void {
 
     // Set up system theme change listener
     mediaQuery()?.addEventListener('change', handleSystemThemeChange);
+}
+
+export function setLightOnly(value: boolean): void {
+    lightOnly = value;
+    applyTheme(currentAppearance);
 }
 
 export function useAppearance(): UseAppearanceReturn {
