@@ -61,6 +61,22 @@ export const EMPTY_FILTERS = {
 
 const PROVINCE = 'shopProvince[]';
 
+/**
+ * shopProvince, shopProvince[] và shopProvince[n]. Laravel chuẩn hóa query của URL trang (Inertia lấy
+ * $request->fullUrl()) nên khi tải lại, shopProvince[]=a&shopProvince[]=b về thành shopProvince[0]=a&shopProvince[1]=b.
+ */
+const PROVINCE_KEY = /^shopProvince(?:\[\d*\])?$/;
+
+/** Tỉnh/thành trên URL theo thứ tự xuất hiện, bỏ trống và trùng. */
+function provinces(params: URLSearchParams): string[] {
+    const values = [...params]
+        .filter(([key]) => PROVINCE_KEY.test(key))
+        .map(([, value]) => value.trim())
+        .filter(Boolean);
+
+    return [...new Set(values)];
+}
+
 const text = (params: URLSearchParams, key: string) =>
     (params.get(key) ?? '').trim();
 
@@ -101,13 +117,7 @@ export function parseSearch(url: string): SearchState {
         brands: list(text(params, 'brand')),
         shop: text(params, 'shop'),
         // shopProvince=... (một giá trị, link cũ) vẫn đọc được.
-        shopProvinces: [
-            ...new Set(
-                [...params.getAll(PROVINCE), ...params.getAll('shopProvince')]
-                    .map((province) => province.trim())
-                    .filter(Boolean),
-            ),
-        ],
+        shopProvinces: provinces(params),
         priceMin: wholeNumber(text(params, 'priceMin')),
         priceMax: wholeNumber(text(params, 'priceMax')),
         ratingMin:
@@ -158,26 +168,49 @@ export function searchParams(
     return params;
 }
 
-/**
- * Phần trạng thái cần bỏ khi API báo lỗi 422 ở tham số này (khóa dạng "shopProvince.0" tính theo tên gốc).
- * Chỉ bỏ đúng điều kiện bị báo lỗi, giữ nguyên các lựa chọn còn lại.
- */
-export function resetForField(field: string): Partial<SearchState> {
-    const resets: Record<string, Partial<SearchState>> = {
-        q: { q: '' },
-        category: { categories: [] },
-        brand: { brands: [] },
-        shop: { shop: '' },
-        shopProvince: { shopProvinces: [] },
-        priceMin: { priceMin: null },
-        priceMax: { priceMax: null },
-        ratingMin: { ratingMin: null },
-        inStock: { inStock: null },
-        featured: { featured: null },
-        sort: { sort: DEFAULT_SORT },
-    };
+const RESETS: Record<string, Partial<SearchState>> = {
+    q: { q: '' },
+    category: { categories: [] },
+    brand: { brands: [] },
+    shop: { shop: '' },
+    shopProvince: { shopProvinces: [] },
+    priceMin: { priceMin: null },
+    priceMax: { priceMax: null },
+    ratingMin: { ratingMin: null },
+    inStock: { inStock: null },
+    featured: { featured: null },
+    sort: { sort: DEFAULT_SORT },
+};
 
-    return resets[field.split('.')[0]] ?? {};
+/**
+ * Phần trạng thái cần bỏ khi API báo lỗi 422 ở các khóa này. Chỉ bỏ đúng điều kiện bị báo lỗi, giữ nguyên
+ * các lựa chọn còn lại: "shopProvince.1" chỉ bỏ tỉnh/thành thứ hai (cùng thứ tự đã gửi lên API, xem
+ * searchParams), còn lỗi ở chính "shopProvince" (ví dụ quá nhiều tỉnh/thành) mới bỏ cả nhóm.
+ */
+export function resetForErrors(
+    state: SearchState,
+    fields: string[],
+): Partial<SearchState> {
+    const patch: Partial<SearchState> = {};
+    const badProvinces = new Set<number>();
+
+    for (const field of fields) {
+        const [name, index] = field.split('.');
+
+        if (name === 'shopProvince' && index !== undefined) {
+            badProvinces.add(Number(index));
+        } else {
+            Object.assign(patch, RESETS[name]);
+        }
+    }
+
+    if (!('shopProvinces' in patch) && badProvinces.size > 0) {
+        patch.shopProvinces = state.shopProvinces.filter(
+            (_, i) => !badProvinces.has(i),
+        );
+    }
+
+    return patch;
 }
 
 export function withQuery(path: string, params: URLSearchParams): string {

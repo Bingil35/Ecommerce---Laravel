@@ -27,7 +27,7 @@ import {
     activeFilterCount,
     EMPTY_FILTERS,
     parseSearch,
-    resetForField,
+    resetForErrors,
     searchParams,
     SORT_OPTIONS,
     withQuery,
@@ -376,11 +376,11 @@ export default function SearchPage() {
                                             size="sm"
                                             onClick={() =>
                                                 update(
-                                                    Object.assign(
-                                                        {},
-                                                        ...Object.keys(
+                                                    resetForErrors(
+                                                        state,
+                                                        Object.keys(
                                                             fieldErrors,
-                                                        ).map(resetForField),
+                                                        ),
                                                     ),
                                                 )
                                             }
