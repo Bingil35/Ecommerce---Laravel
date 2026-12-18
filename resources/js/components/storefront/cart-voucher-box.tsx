@@ -1,5 +1,5 @@
 import { ChevronDown, LoaderCircle, TicketPercent, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { cartRequest, errorMessage } from '@/lib/cart-api';
@@ -23,14 +23,19 @@ function describe(voucher: CartVoucher): string {
     return value + cap + minimum;
 }
 
-/** Nhập hoặc chọn voucher của một shop; chỉ tính thử, lượt dùng trừ khi đặt hàng. */
+/**
+ * Nhập hoặc chọn voucher của một shop; chỉ tính thử, lượt dùng trừ khi đặt hàng.
+ * Danh sách voucher tải lại mỗi khi tạm tính của shop đổi, để điều kiện và số tiền giảm luôn đúng với giỏ hiện tại.
+ */
 export function CartVoucherBox({
     shopId,
+    subtotal,
     applied,
     onApplied,
     onRemoved,
 }: {
     shopId: string;
+    subtotal: string;
     applied: CheckedVoucher | undefined;
     onApplied: (voucher: CheckedVoucher) => void;
     onRemoved: () => void;
@@ -39,8 +44,38 @@ export function CartVoucherBox({
     const [checking, setChecking] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [open, setOpen] = useState(false);
-    const [list, setList] = useState<CartVoucher[] | null>(null);
+    // Danh sách và tạm tính lúc tải: tạm tính đổi thì danh sách cũ không còn đúng.
+    const [loaded, setLoaded] = useState<{
+        subtotal: string;
+        list: CartVoucher[];
+    } | null>(null);
     const [listError, setListError] = useState<string | null>(null);
+    const list = loaded?.subtotal === subtotal ? loaded.list : null;
+
+    useEffect(() => {
+        if (!open || loaded?.subtotal === subtotal) {
+            return;
+        }
+
+        let active = true;
+        cartRequest<CartVoucher[]>(vouchersApi.url({ query: { shopId } })).then(
+            (items) => {
+                if (active) {
+                    setListError(null);
+                    setLoaded({ subtotal, list: items });
+                }
+            },
+            (caught: unknown) => {
+                if (active) {
+                    setListError(errorMessage(caught));
+                }
+            },
+        );
+
+        return () => {
+            active = false;
+        };
+    }, [open, subtotal, loaded, shopId]);
 
     const apply = async (value: string) => {
         if (!value.trim() || checking) {
@@ -65,22 +100,9 @@ export function CartVoucherBox({
         }
     };
 
-    const toggleList = async () => {
-        setOpen(!open);
-        if (open || list !== null) {
-            return;
-        }
-
+    const toggleList = () => {
         setListError(null);
-        try {
-            setList(
-                await cartRequest<CartVoucher[]>(
-                    vouchersApi.url({ query: { shopId } }),
-                ),
-            );
-        } catch (caught) {
-            setListError(errorMessage(caught));
-        }
+        setOpen(!open);
     };
 
     if (applied) {
@@ -153,7 +175,7 @@ export function CartVoucherBox({
             )}
             <button
                 type="button"
-                onClick={() => void toggleList()}
+                onClick={toggleList}
                 aria-expanded={open}
                 className="flex items-center gap-1 text-xs font-medium text-kala-blue outline-none hover:underline focus-visible:ring-2 focus-visible:ring-kala-blue"
             >
