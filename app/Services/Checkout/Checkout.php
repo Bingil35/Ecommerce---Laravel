@@ -72,9 +72,7 @@ class Checkout
 
             $preview = $this->calculate($this->selection($user, $itemIds), $coupons, strict: true);
             if ($expectedTotal !== null && VoucherMoney::cents($expectedTotal) !== VoucherMoney::cents($preview['total'])) {
-                throw ValidationException::withMessages([
-                    'expectedTotal' => 'Giá, tồn kho hoặc voucher vừa thay đổi. Vui lòng xem lại đơn hàng trước khi đặt.',
-                ]);
+                throw $this->totalChanged();
             }
 
             $now = now();
@@ -99,9 +97,17 @@ class Checkout
             }
 
             $subtotal = VoucherMoney::cents($preview['subtotal']);
+            $total = $subtotal - $discountTotal;
+            // Tiền giảm thật được tính lại lúc ghi nhận lượt dùng voucher; shop có thể vừa sửa voucher sau bước xem lại.
+            // So tổng cuối cùng với số khách đã xác nhận: lệch thì ném lỗi để transaction hoàn tác toàn bộ
+            // (đơn, giữ hàng, lượt dùng voucher) và khách xác nhận lại.
+            if ($expectedTotal !== null && VoucherMoney::cents($expectedTotal) !== $total) {
+                throw $this->totalChanged();
+            }
+
             DB::table('orders')->where('id', $orderId)->update([
                 'subtotal' => VoucherMoney::decimal($subtotal), 'discount_amount' => VoucherMoney::decimal($discountTotal),
-                'total_amount' => VoucherMoney::decimal($subtotal - $discountTotal),
+                'total_amount' => VoucherMoney::decimal($total),
             ]);
             $this->removeFromCart($itemIds);
 
@@ -110,10 +116,17 @@ class Checkout
                 'orderCode' => (string) DB::table('orders')->where('id', $orderId)->value('order_code'),
                 'subtotal' => VoucherMoney::decimal($subtotal),
                 'discountAmount' => VoucherMoney::decimal($discountTotal),
-                'total' => VoucherMoney::decimal($subtotal - $discountTotal),
+                'total' => VoucherMoney::decimal($total),
                 'paymentMethod' => self::PAYMENT_METHOD,
             ];
         }, 5);
+    }
+
+    private function totalChanged(): ValidationException
+    {
+        return ValidationException::withMessages([
+            'expectedTotal' => 'Giá, tồn kho hoặc voucher vừa thay đổi. Vui lòng xem lại đơn hàng trước khi đặt.',
+        ]);
     }
 
     /**
@@ -283,12 +296,13 @@ class Checkout
         if ($discount <= 0 || $sum <= 0) {
             return array_fill(0, count($totals), 0);
         }
+        // Tiền giảm không vượt tiền hàng (điều kiện để mulDiv không tràn số).
+        $discount = min($discount, $sum);
 
         $shares = [];
         $remainders = [];
         foreach ($totals as $index => $total) {
-            $shares[$index] = intdiv($discount * $total, $sum);
-            $remainders[$index] = ($discount * $total) % $sum;
+            [$shares[$index], $remainders[$index]] = self::mulDiv($discount, $total, $sum);
         }
         arsort($remainders);
         $left = $discount - array_sum($shares);
@@ -300,6 +314,37 @@ class Checkout
         }
 
         return array_values($shares);
+    }
+
+    /**
+     * Thương và số dư của ($a * $b) / $c mà không tính tích $a * $b: tích có thể vượt giới hạn số nguyên 64 bit
+     * (dòng 60 triệu ₫ giảm 50% = 6e9 xu × 3e9 xu). Nhân kiểu "nhân đôi rồi cộng" theo từng bit của $b,
+     * luôn giữ số dư nhỏ hơn $c nên mọi giá trị trung gian đều nhỏ hơn 2 * $c.
+     * Điều kiện: 0 <= $a <= $c, $b >= 0 và $c < 2^62 (số tiền theo xu luôn nhỏ hơn nhiều).
+     *
+     * @return array{0: int, 1: int}
+     */
+    private static function mulDiv(int $a, int $b, int $c): array
+    {
+        $quotient = 0;
+        $remainder = 0;
+        for ($bit = 62; $bit >= 0; $bit--) {
+            $quotient *= 2;
+            $remainder *= 2;
+            if ($remainder >= $c) {
+                $quotient++;
+                $remainder -= $c;
+            }
+            if ((($b >> $bit) & 1) === 1) {
+                $remainder += $a;
+                if ($remainder >= $c) {
+                    $quotient++;
+                    $remainder -= $c;
+                }
+            }
+        }
+
+        return [$quotient, $remainder];
     }
 
     /** @param list<string> $itemIds */

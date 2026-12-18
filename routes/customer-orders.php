@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route;
 // Đặt hàng COD (SCRUM-90) và theo dõi đơn hàng (SCRUM-94). Nạp qua web.php: dùng session và CSRF, không cần token.
 Route::middleware(['auth', 'active', 'verified', 'role:CUSTOMER'])->group(function () {
     Route::get('checkout', [CheckoutPageController::class, 'show'])->name('checkout');
+    Route::post('checkout', [CheckoutPageController::class, 'select'])->name('checkout.select');
     Route::get('orders/{order}/placed', [CheckoutPageController::class, 'placed'])->whereUuid('order')->name('orders.placed');
     Route::get('account/orders', [OrderPageController::class, 'index'])->name('account.orders');
     Route::get('account/orders/{order}', [OrderPageController::class, 'show'])->whereUuid('order')->name('account.orders.show');

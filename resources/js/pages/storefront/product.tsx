@@ -88,10 +88,9 @@ function ProductView({ product }: { product: PublicProductDetail }) {
         const chosen = findVariant(product.variants, next);
         setSelection(next);
 
-        // Biến thể có ảnh riêng thì đổi ảnh lớn theo.
-        if (chosen?.mediaId) {
-            setMediaId(chosen.mediaId);
-        }
+        // Biến thể có ảnh riêng thì đổi ảnh lớn theo; không có thì quay về ảnh đại diện,
+        // để không giữ ảnh của biến thể trước.
+        setMediaId(chosen?.mediaId ?? null);
     };
 
     return (
@@ -137,7 +136,8 @@ function ProductView({ product }: { product: PublicProductDetail }) {
                 </ol>
             </nav>
 
-            <div className="grid gap-8 md:grid-cols-2">
+            {/* min-w-0: dãy ảnh nhỏ cuộn ngang bên trong, không kéo rộng cột trên điện thoại. */}
+            <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
                 <ProductGallery
                     name={product.name}
                     media={media}
@@ -145,7 +145,7 @@ function ProductView({ product }: { product: PublicProductDetail }) {
                     onSelect={setMediaId}
                 />
 
-                <div className="space-y-5">
+                <div className="min-w-0 space-y-5">
                     <div className="space-y-2">
                         {product.tags.length > 0 && (
                             <ul className="flex flex-wrap gap-1.5">
@@ -374,7 +374,7 @@ function RelatedProducts({ slug }: { slug: string }) {
 
 function ProductSkeleton() {
     return (
-        <div aria-hidden className="grid gap-8 md:grid-cols-2">
+        <div aria-hidden className="grid grid-cols-1 gap-8 md:grid-cols-2">
             <Skeleton className="aspect-square rounded-xl" />
             <div className="space-y-4">
                 <Skeleton className="h-8 w-3/4" />
