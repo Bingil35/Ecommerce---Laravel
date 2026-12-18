@@ -163,6 +163,42 @@ class CheckoutApiTest extends TestCase
         $this->assertSame($before, $this->snapshot());
     }
 
+    public function test_a_voucher_changed_while_ordering_stops_the_order_when_the_final_total_differs(): void
+    {
+        $coupon = $this->coupon($this->wood, 'GIAM50', ['discount_type' => 'PERCENTAGE', 'discount_value' => 50]);
+        $before = $this->snapshot();
+        // Shop sửa voucher còn 10% đúng lúc đơn đang được ghi: bước xem lại tính 50% (100.000 ₫),
+        // lúc ghi nhận lượt dùng chỉ còn 10% (180.000 ₫).
+        DB::connection()->beforeExecuting(function (string $query) use ($coupon): void {
+            if (str_starts_with($query, 'insert into "suborders"')) {
+                DB::table('coupons')->where('id', $coupon->id)->update(['discount_value' => 10]);
+            }
+        });
+
+        $this->place(['ban'], ['coupons' => [$this->wood->id => 'GIAM50'], 'expectedTotal' => '100000.00'])->assertUnprocessable()
+            ->assertJsonPath('errors.expectedTotal.0', 'Giá, tồn kho hoặc voucher vừa thay đổi. Vui lòng xem lại đơn hàng trước khi đặt.');
+
+        // Không đơn nào được tạo với số tiền khách chưa xác nhận; lượt dùng voucher và hàng đã giữ đều hoàn tác.
+        $this->assertSame($before, $this->snapshot());
+        $this->assertSame([0, 0], [DB::table('couponredemtions')->count(), DB::table('payments')->count()]);
+    }
+
+    public function test_large_amounts_are_split_without_integer_overflow(): void
+    {
+        $variant = $this->sellable($this->wood, 'tu-go', '60000000.00', product: ['name' => 'Tu Go']);
+        $item = collect($this->addToCart($this->buyer, $variant)->assertCreated()->json('data.shops'))
+            ->flatMap(fn (array $shop) => $shop['items'])->firstWhere('variantId', $variant)['id'];
+        $this->coupon($this->wood, 'GIAM50', ['discount_type' => 'PERCENTAGE', 'discount_value' => 50]);
+
+        $this->actingAs($this->buyer)->postJson('/api/customer/orders', [
+            'items' => [$item, $this->items['ban']], 'addressId' => $this->address->id,
+            'coupons' => [$this->wood->id => 'GIAM50'], 'expectedTotal' => '30100000.00',
+        ])->assertCreated()->assertJsonPath('data.discountAmount', '30100000.00')->assertJsonPath('data.total', '30100000.00');
+
+        $this->assertSame(['Ban' => '100000.00', 'Tu Go' => '30000000.00'], DB::table('orderdetails')->orderBy('product_name')
+            ->pluck('discount_amount', 'product_name')->map(fn ($amount) => number_format((float) $amount, 2, '.', ''))->all());
+    }
+
     public function test_an_unusable_voucher_or_a_line_that_cannot_be_bought_stops_the_order(): void
     {
         $this->coupon($this->wood, 'DON1TR', ['minimum_order' => '1000000']);

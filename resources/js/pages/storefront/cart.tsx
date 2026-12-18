@@ -6,13 +6,21 @@ import { toast } from 'sonner';
 import { CartVoucherBox } from '@/components/storefront/cart-voucher-box';
 import { QuantityStepper } from '@/components/storefront/quantity-stepper';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
+import { Checkbox } from '@/components/ui/checkbox';
 import { cartRequest, errorMessage } from '@/lib/cart-api';
+import {
+    MAX_CHECKOUT_ITEMS,
+    selectedLines,
+    toggleAll,
+    toggleLine,
+} from '@/lib/cart-selection';
 import { mergeRechecked } from '@/lib/cart-vouchers';
 import { formatNumber, formatPrice } from '@/lib/storefront';
 import { cn } from '@/lib/utils';
-import { checkout, products } from '@/routes';
+import { products } from '@/routes';
 import { show } from '@/routes/api/customer/cart';
 import { destroy, update } from '@/routes/api/customer/cart/items';
+import { select as selectForCheckout } from '@/routes/checkout';
 import { validate } from '@/routes/api/customer/coupons';
 import { show as productPage } from '@/routes/products';
 import type { Cart, CartItem, CartShop, CheckedVoucher } from '@/types';
@@ -28,6 +36,9 @@ export default function CartPage({ cart }: { cart: Cart }) {
         {},
     );
     const [busyItems, setBusyItems] = useState<string[]>([]);
+    // Dòng khách tự chọn để đặt; null = chưa tự chọn (mặc định chọn tối đa 200 dòng mua được đầu tiên).
+    const [picked, setPicked] = useState<string[] | null>(null);
+    const [starting, setStarting] = useState(false);
     // Trong lúc kiểm tra lại voucher, không hiện số tiền giảm cũ.
     const [rechecking, setRechecking] = useState(false);
     // Thao tác sửa/xóa chạy lần lượt: phản hồi luôn về đúng thứ tự, giỏ cũ không ghi đè giỏ mới.
@@ -118,14 +129,75 @@ export default function CartPage({ cart }: { cart: Cart }) {
     const remove = (item: CartItem) =>
         change(item, () => cartRequest<Cart>(destroy.url(item.id), 'DELETE'));
 
-    const discount = Object.values(vouchers).reduce(
-        (sum, voucher) => sum + toCents(voucher.discountAmount),
-        0,
-    );
-    const total = Math.max(0, toCents(cart.subtotal) - discount);
     const purchasable = cart.shops.flatMap((group) =>
         group.items.filter((item) => item.purchasable).map((item) => item.id),
     );
+    const chosen = selectedLines(purchasable, picked);
+    const chosenSet = new Set(chosen);
+    const selectionFull = chosen.length >= MAX_CHECKOUT_ITEMS;
+    const chosenItems = cart.shops.flatMap((group) =>
+        group.items.filter((item) => chosenSet.has(item.id)),
+    );
+    const chosenSubtotal = chosenItems.reduce(
+        (sum, item) => sum + toCents(item.lineTotal),
+        0,
+    );
+    const chosenCount = chosenItems.reduce(
+        (sum, item) => sum + item.quantity,
+        0,
+    );
+    // Voucher được kiểm tra theo tạm tính cả shop: chỉ cộng tiền giảm cho shop chọn đủ mọi dòng mua được.
+    // Shop chỉ chọn một phần thì voucher được tính lại theo các dòng đã chọn ở bước đặt hàng.
+    const shopSelection = new Map(
+        cart.shops.map((group) => {
+            const own = group.items.filter((item) => item.purchasable);
+            const inShop = own.filter((item) => chosenSet.has(item.id));
+
+            return [
+                group.shop.id,
+                inShop.length === 0
+                    ? 'none'
+                    : inShop.length === own.length
+                      ? 'all'
+                      : 'some',
+            ] as const;
+        }),
+    );
+    const orderedVouchers = Object.values(vouchers).filter(
+        (voucher) => (shopSelection.get(voucher.shopId) ?? 'none') !== 'none',
+    );
+    const discount = orderedVouchers
+        .filter((voucher) => shopSelection.get(voucher.shopId) === 'all')
+        .reduce((sum, voucher) => sum + toCents(voucher.discountAmount), 0);
+    const voucherRecalculated = orderedVouchers.some(
+        (voucher) => shopSelection.get(voucher.shopId) === 'some',
+    );
+    const total = Math.max(0, chosenSubtotal - discount);
+
+    // Gửi lựa chọn bằng POST (200 mã dòng quá dài cho URL); server lưu vào session rồi mở trang thanh toán.
+    const startCheckout = () =>
+        router.post(
+            selectForCheckout.url(),
+            {
+                items: chosen,
+                coupons: Object.fromEntries(
+                    orderedVouchers.map((voucher) => [
+                        voucher.shopId,
+                        voucher.code,
+                    ]),
+                ),
+            },
+            {
+                onStart: () => setStarting(true),
+                onFinish: () => setStarting(false),
+                onError: (errors) =>
+                    toast.error(
+                        Object.values(errors)[0] ??
+                            'Không mở được trang thanh toán.',
+                    ),
+            },
+        );
+    const selectableCount = Math.min(purchasable.length, MAX_CHECKOUT_ITEMS);
 
     return (
         <>
@@ -144,10 +216,48 @@ export default function CartPage({ cart }: { cart: Cart }) {
                     ) : (
                         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
                             <div className="space-y-4">
+                                {purchasable.length > 0 && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-4 py-3 text-sm">
+                                        <label className="flex items-center gap-3 font-medium text-kala-navy">
+                                            <Checkbox
+                                                checked={
+                                                    chosen.length > 0 &&
+                                                    chosen.length >=
+                                                        selectableCount
+                                                }
+                                                onCheckedChange={() =>
+                                                    setPicked(
+                                                        toggleAll(
+                                                            purchasable,
+                                                            chosen,
+                                                        ),
+                                                    )
+                                                }
+                                            />
+                                            Chọn tất cả
+                                        </label>
+                                        <span className="text-kala-muted">
+                                            Đã chọn{' '}
+                                            {formatNumber(chosen.length)}/
+                                            {formatNumber(purchasable.length)}{' '}
+                                            dòng
+                                            {purchasable.length >
+                                                MAX_CHECKOUT_ITEMS &&
+                                                ` · tối đa ${formatNumber(MAX_CHECKOUT_ITEMS)} dòng mỗi lần đặt`}
+                                        </span>
+                                    </div>
+                                )}
                                 {cart.shops.map((group) => (
                                     <ShopGroup
                                         key={group.shop.id}
                                         group={group}
+                                        selected={chosenSet}
+                                        selectionFull={selectionFull}
+                                        onSelect={(item) =>
+                                            setPicked(
+                                                toggleLine(chosen, item.id),
+                                            )
+                                        }
                                         busyItems={busyItems}
                                         onQuantity={setQuantity}
                                         onRemove={remove}
@@ -180,11 +290,11 @@ export default function CartPage({ cart }: { cart: Cart }) {
                                     <div className="flex justify-between gap-4">
                                         <dt className="text-kala-muted">
                                             Tạm tính (
-                                            {formatNumber(cart.itemCount)} sản
+                                            {formatNumber(chosenCount)} sản
                                             phẩm)
                                         </dt>
                                         <dd className="text-kala-navy">
-                                            {formatPrice(cart.subtotal)}
+                                            {formatPrice(chosenSubtotal / 100)}
                                         </dd>
                                     </div>
                                     <div className="flex justify-between gap-4">
@@ -208,42 +318,31 @@ export default function CartPage({ cart }: { cart: Cart }) {
                                         </dd>
                                     </div>
                                 </dl>
+                                {voucherRecalculated && (
+                                    <p className="text-xs leading-5 text-amber-700">
+                                        Voucher của shop chỉ chọn một phần sản
+                                        phẩm sẽ được tính lại theo các dòng đã
+                                        chọn ở bước đặt hàng.
+                                    </p>
+                                )}
                                 <Button
-                                    asChild={
-                                        purchasable.length > 0 && !rechecking
-                                    }
+                                    type="button"
+                                    onClick={startCheckout}
                                     disabled={
-                                        purchasable.length === 0 || rechecking
+                                        chosen.length === 0 ||
+                                        rechecking ||
+                                        starting
                                     }
                                     className="h-11 w-full rounded-full bg-kala-blue text-white hover:bg-kala-blue-hover"
                                 >
-                                    {purchasable.length > 0 && !rechecking ? (
-                                        <Link
-                                            href={checkout({
-                                                query: {
-                                                    items: purchasable,
-                                                    coupons: Object.fromEntries(
-                                                        Object.values(
-                                                            vouchers,
-                                                        ).map((voucher) => [
-                                                            voucher.shopId,
-                                                            voucher.code,
-                                                        ]),
-                                                    ),
-                                                },
-                                            })}
-                                        >
-                                            Mua hàng (
-                                            {formatNumber(cart.itemCount)})
-                                        </Link>
-                                    ) : (
-                                        <span>Mua hàng</span>
-                                    )}
+                                    {chosen.length > 0
+                                        ? `Mua hàng (${formatNumber(chosenCount)})`
+                                        : 'Mua hàng'}
                                 </Button>
                                 <p className="text-xs leading-5 text-kala-muted">
-                                    Chỉ đặt các sản phẩm còn mua được. Giá, tồn
-                                    kho và voucher được kiểm tra lại khi đặt
-                                    hàng.
+                                    Chỉ đặt các dòng đã chọn; dòng chưa chọn vẫn
+                                    ở lại giỏ. Giá, tồn kho và voucher được kiểm
+                                    tra lại khi đặt hàng.
                                 </p>
                             </aside>
                         </div>
@@ -256,6 +355,9 @@ export default function CartPage({ cart }: { cart: Cart }) {
 
 function ShopGroup({
     group,
+    selected,
+    selectionFull,
+    onSelect,
     busyItems,
     onQuantity,
     onRemove,
@@ -264,6 +366,9 @@ function ShopGroup({
     onVoucherRemoved,
 }: {
     group: CartShop;
+    selected: Set<string>;
+    selectionFull: boolean;
+    onSelect: (item: CartItem) => void;
     busyItems: string[];
     onQuantity: (item: CartItem, quantity: number) => void;
     onRemove: (item: CartItem) => void;
@@ -294,6 +399,12 @@ function ShopGroup({
                     <CartLine
                         key={item.id}
                         item={item}
+                        selected={selected.has(item.id)}
+                        selectable={
+                            item.purchasable &&
+                            (selected.has(item.id) || !selectionFull)
+                        }
+                        onSelect={() => onSelect(item)}
                         busy={busyItems.includes(item.id)}
                         onQuantity={(quantity) => onQuantity(item, quantity)}
                         onRemove={() => onRemove(item)}
@@ -316,11 +427,17 @@ function ShopGroup({
 
 function CartLine({
     item,
+    selected,
+    selectable,
+    onSelect,
     busy,
     onQuantity,
     onRemove,
 }: {
     item: CartItem;
+    selected: boolean;
+    selectable: boolean;
+    onSelect: () => void;
     busy: boolean;
     onQuantity: (quantity: number) => void;
     onRemove: () => void;
@@ -333,6 +450,13 @@ function CartLine({
             aria-busy={busy}
             className={cn('flex gap-3 px-4 py-4', busy && 'opacity-60')}
         >
+            <Checkbox
+                checked={selected}
+                disabled={!selectable}
+                onCheckedChange={onSelect}
+                aria-label={`Chọn ${item.productName} để đặt hàng`}
+                className="mt-8 shrink-0"
+            />
             <Link
                 href={productPage(item.productSlug)}
                 className="size-20 shrink-0 overflow-hidden rounded-lg border border-kala-field-border/70 bg-kala-page"

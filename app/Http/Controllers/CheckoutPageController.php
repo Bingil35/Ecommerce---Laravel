@@ -7,6 +7,7 @@ use App\Http\Resources\CustomerAddressResource;
 use App\Models\User;
 use App\Services\Checkout\Checkout;
 use Illuminate\Container\Attributes\CurrentUser;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -19,20 +20,39 @@ use Inertia\Response;
  */
 class CheckoutPageController extends Controller
 {
+    /** Khóa session giữ các dòng giỏ và voucher khách chọn để thanh toán. */
+    private const SELECTION = 'checkout.selection';
+
     public function __construct(private readonly Checkout $checkout) {}
 
-    /** /checkout?items[]=...&coupons[shopId]=MA: dòng giỏ đã chọn ở trang giỏ hàng. */
+    /**
+     * Trang giỏ gửi các dòng đã chọn (tối đa 200) bằng POST rồi mở trang thanh toán.
+     * Không đưa danh sách lên URL: 200 mã dòng dài gần 10.000 ký tự, vượt giới hạn URL mặc định của Apache/nginx (8 KB).
+     */
+    public function select(CheckoutRequest $request): RedirectResponse
+    {
+        $request->session()->put(self::SELECTION, [
+            'items' => $request->itemIds(),
+            'coupons' => $request->validated('coupons', []),
+        ]);
+
+        return to_route('checkout');
+    }
+
+    /** /checkout: xem lại các dòng đã chọn ở trang giỏ hàng (lưu trong session, tải lại trang vẫn giữ). */
     public function show(Request $request, #[CurrentUser] User $user): Response
     {
-        $input = Validator::make($request->query(), (new CheckoutRequest)->rules());
+        $selection = $request->session()->get(self::SELECTION);
+        $selection = is_array($selection) ? $selection : [];
+        $input = Validator::make($selection, (new CheckoutRequest)->rules());
         $preview = null;
         $error = null;
 
         if ($input->fails()) {
             $error = 'Không có sản phẩm hợp lệ để đặt. Vui lòng chọn lại trong giỏ hàng.';
         } else {
-            $items = array_values(array_map('strval', (array) $request->query('items')));
-            $coupons = array_filter(array_map(fn ($code) => is_string($code) ? $code : '', (array) $request->query('coupons', [])));
+            $items = array_values(array_map('strval', (array) ($selection['items'] ?? [])));
+            $coupons = array_filter(array_map(fn ($code) => is_string($code) ? $code : '', (array) ($selection['coupons'] ?? [])));
             try {
                 $preview = $this->checkout->preview($user, $items, $coupons);
             } catch (ValidationException $e) {
