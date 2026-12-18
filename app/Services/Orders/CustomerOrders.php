@@ -142,6 +142,7 @@ class CustomerOrders
             $this->addHistory($suborder->id, OrderStatus::Pending, OrderStatus::Cancelled, $user, 'Khách hủy đơn: '.$reason);
             $this->audit->record($user, $suborder, $couponId === null ? null : (string) $couponId, $reason);
             $this->recalculateOrder((string) $suborder->order_id);
+            $this->settlePayment((string) $suborder->order_id);
             $this->notifications->send((int) $suborder->owner_user_id, 'ORDER', (string) $suborder->order_id,
                 'Khách đã hủy đơn '.$suborder->order_code, "Lý do: $reason");
 
@@ -179,11 +180,7 @@ class CustomerOrders
             DB::table('suborders')->where('id', $suborder->id)->update(['status' => OrderStatus::Delivered->value, 'updated_at' => now()]);
             $this->addHistory($suborder->id, OrderStatus::Shipping, OrderStatus::Delivered, $user, 'Khách xác nhận đã nhận hàng.');
 
-            $open = DB::table('suborders')->where('order_id', $suborder->order_id)
-                ->whereNotIn('status', [OrderStatus::Delivered->value, OrderStatus::Cancelled->value])->exists();
-            if (! $open && $suborder->payment_status === 'PENDING') {
-                DB::table('orders')->where('id', $suborder->order_id)->update(['payment_status' => 'PAID', 'updated_at' => now()]);
-            }
+            $this->settlePayment((string) $suborder->order_id);
             $this->notifications->send((int) $suborder->owner_user_id, 'ORDER', (string) $suborder->order_id,
                 'Khách đã nhận đơn '.$suborder->order_code, 'Đơn hàng đã được giao thành công.');
 
@@ -229,16 +226,36 @@ class CustomerOrders
         ]);
     }
 
-    /** Tổng đơn = tổng các đơn con chưa hủy; hủy hết thì đơn tổng cũng hủy thanh toán. */
+    /** Tổng đơn = tổng các đơn con chưa hủy. */
     private function recalculateOrder(string $orderId): void
     {
         $active = DB::table('suborders')->where('order_id', $orderId)->where('status', '<>', OrderStatus::Cancelled->value);
         $sum = fn (string $column) => $this->money((clone $active)->sum($column));
-        $values = ['subtotal' => $sum('subtotal'), 'discount_amount' => $sum('discount_amount'), 'total_amount' => $sum('total_amount'), 'updated_at' => now()];
-        if (! (clone $active)->exists()) {
-            $values['payment_status'] = 'CANCELLED';
+        DB::table('orders')->where('id', $orderId)->update([
+            'subtotal' => $sum('subtotal'), 'discount_amount' => $sum('discount_amount'), 'total_amount' => $sum('total_amount'), 'updated_at' => now(),
+        ]);
+    }
+
+    /**
+     * Trạng thái thanh toán COD theo các đơn con, dùng chung cho hủy đơn và xác nhận đã nhận hàng
+     * (thứ tự hai thao tác không làm đổi kết quả):
+     * - còn đơn con chưa giao, chưa hủy: vẫn chờ thanh toán;
+     * - mọi đơn con đã hủy: hủy thanh toán;
+     * - còn lại (mọi đơn con chưa hủy đều đã giao): đã thu tiền khi giao, tính là đã thanh toán.
+     * Chỉ đổi khi đơn đang chờ thanh toán.
+     */
+    private function settlePayment(string $orderId): void
+    {
+        $statuses = DB::table('suborders')->where('order_id', $orderId)->pluck('status')->map(fn ($status) => (string) $status);
+        $finished = [OrderStatus::Delivered->value, OrderStatus::Cancelled->value];
+        if ($statuses->contains(fn (string $status) => ! in_array($status, $finished, true))) {
+            return;
         }
-        DB::table('orders')->where('id', $orderId)->update($values);
+
+        DB::table('orders')->where('id', $orderId)->where('payment_status', 'PENDING')->update([
+            'payment_status' => $statuses->contains(OrderStatus::Delivered->value) ? 'PAID' : 'CANCELLED',
+            'updated_at' => now(),
+        ]);
     }
 
     /**

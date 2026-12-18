@@ -43,7 +43,9 @@ const QUICK_REASONS = [
 
 export default function Order({ order }: { order: OrderDetail }) {
     const [cancelling, setCancelling] = useState<Suborder | null>(null);
-    const [confirming, setConfirming] = useState<string | null>(null);
+    // Đơn con đang có yêu cầu hủy/xác nhận chạy. Mỗi phản hồi thay cả đơn tổng, nên trong lúc chờ
+    // khóa nút của mọi đơn con để phản hồi cũ không ghi đè trạng thái mới hơn.
+    const [busy, setBusy] = useState<string | null>(null);
 
     const update = (next: OrderDetail, message: string) => {
         // Giữ props trong lịch sử trình duyệt khớp dữ liệu mới.
@@ -53,7 +55,11 @@ export default function Order({ order }: { order: OrderDetail }) {
     };
 
     const confirm = async (suborder: Suborder) => {
-        setConfirming(suborder.id);
+        if (busy !== null) {
+            return;
+        }
+
+        setBusy(suborder.id);
         try {
             update(
                 await cartRequest<OrderDetail>(
@@ -65,7 +71,7 @@ export default function Order({ order }: { order: OrderDetail }) {
         } catch (caught) {
             toast.error(errorMessage(caught));
         } finally {
-            setConfirming(null);
+            setBusy(null);
         }
     };
 
@@ -127,7 +133,8 @@ export default function Order({ order }: { order: OrderDetail }) {
                         <SuborderCard
                             key={suborder.id}
                             suborder={suborder}
-                            confirming={confirming === suborder.id}
+                            confirming={busy === suborder.id}
+                            locked={busy !== null}
                             onCancel={() => setCancelling(suborder)}
                             onConfirm={() => void confirm(suborder)}
                         />
@@ -138,6 +145,9 @@ export default function Order({ order }: { order: OrderDetail }) {
             <CancelDialog
                 suborder={cancelling}
                 onClose={() => setCancelling(null)}
+                onSending={(sending) =>
+                    setBusy(sending ? (cancelling?.id ?? null) : null)
+                }
                 onCancelled={(next, shopName) => {
                     setCancelling(null);
                     update(next, `Đã hủy đơn của ${shopName}.`);
@@ -150,11 +160,13 @@ export default function Order({ order }: { order: OrderDetail }) {
 function SuborderCard({
     suborder,
     confirming,
+    locked,
     onCancel,
     onConfirm,
 }: {
     suborder: Suborder;
     confirming: boolean;
+    locked: boolean;
     onCancel: () => void;
     onConfirm: () => void;
 }) {
@@ -257,6 +269,7 @@ function SuborderCard({
                             type="button"
                             variant="outline"
                             onClick={onCancel}
+                            disabled={locked}
                             className="rounded-full text-rose-600 hover:text-rose-700"
                         >
                             <XCircle aria-hidden="true" />
@@ -267,7 +280,7 @@ function SuborderCard({
                         <Button
                             type="button"
                             onClick={onConfirm}
-                            disabled={confirming}
+                            disabled={locked}
                             className="rounded-full bg-kala-blue text-white hover:bg-kala-blue-hover"
                         >
                             {confirming ? (
@@ -290,10 +303,12 @@ function SuborderCard({
 function CancelDialog({
     suborder,
     onClose,
+    onSending,
     onCancelled,
 }: {
     suborder: Suborder | null;
     onClose: () => void;
+    onSending: (sending: boolean) => void;
     onCancelled: (next: OrderDetail, shopName: string) => void;
 }) {
     const [reason, setReason] = useState('');
@@ -307,6 +322,7 @@ function CancelDialog({
         }
 
         setSending(true);
+        onSending(true);
         setError(null);
         try {
             const next = await cartRequest<OrderDetail>(
@@ -320,6 +336,7 @@ function CancelDialog({
             setError(errorMessage(caught));
         } finally {
             setSending(false);
+            onSending(false);
         }
     };
 

@@ -225,6 +225,23 @@ class CustomerOrderApiTest extends TestCase
             ->assertOk()->assertJsonPath('data.paymentStatus', 'PAID');
     }
 
+    public function test_cod_is_paid_when_the_last_pending_shop_is_cancelled_after_the_others_were_received(): void
+    {
+        $order = $this->order(['ban' => 1, 'ao' => 1]);
+        $wood = $this->suborder($order, $this->wood);
+        DB::table('suborders')->where('id', $wood)->update(['status' => 'SHIPPING']);
+
+        // Nhận hàng shop Gỗ trước: shop Vải vẫn chờ xác nhận nên đơn tổng chưa thanh toán.
+        $this->actingAs($this->buyer)->postJson("/api/customer/orders/sub-orders/$wood/confirm-received")
+            ->assertOk()->assertJsonPath('data.paymentStatus', 'PENDING');
+
+        // Hủy shop Vải sau: mọi đơn con còn lại đều đã giao, COD đã thu tiền.
+        $data = $this->cancel($this->suborder($order, $this->cloth))->assertOk()->json('data');
+        $this->assertSame('PAID', $data['paymentStatus']);
+        $this->assertSame((string) DB::table('suborders')->where('id', $wood)->value('total_amount'), (string) DB::table('orders')->where('id', $order)->value('total_amount'));
+        $this->assertSame('PAID', DB::table('orders')->where('id', $order)->value('payment_status'));
+    }
+
     public function test_guests_cannot_see_or_change_orders(): void
     {
         $this->getJson('/api/customer/orders')->assertUnauthorized();
