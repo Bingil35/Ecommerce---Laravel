@@ -23,7 +23,7 @@ export function ProductGallery({
         setFailed((ids) => (ids.includes(id) ? ids : [...ids, id]));
 
     return (
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
             <div className="relative aspect-square overflow-hidden rounded-xl border border-kala-field-border/70 bg-white">
                 {!active || broken(active) ? (
                     <div className="flex size-full flex-col items-center justify-center gap-2 p-6 text-center text-kala-muted">

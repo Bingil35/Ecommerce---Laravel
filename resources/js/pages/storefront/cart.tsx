@@ -1,12 +1,13 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
 import { ImageOff, ShoppingBag, Store, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CartVoucherBox } from '@/components/storefront/cart-voucher-box';
 import { QuantityStepper } from '@/components/storefront/quantity-stepper';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
 import { cartRequest, errorMessage } from '@/lib/cart-api';
+import { mergeRechecked } from '@/lib/cart-vouchers';
 import { formatNumber, formatPrice } from '@/lib/storefront';
 import { cn } from '@/lib/utils';
 import { checkout, products } from '@/routes';
@@ -26,81 +27,96 @@ export default function CartPage({ cart }: { cart: Cart }) {
     const [vouchers, setVouchers] = useState<Record<string, CheckedVoucher>>(
         {},
     );
-    const [busyItem, setBusyItem] = useState<string | null>(null);
-
-    // Trang có thể được khôi phục từ lịch sử trình duyệt (nút Back sau khi đặt hàng, tab khác vừa sửa giỏ):
-    // luôn tải lại giỏ hiện tại thay vì tin vào props cũ.
-    useEffect(() => {
-        cartRequest<Cart>(show.url())
-            .then((current) => router.replaceProp('cart', current))
-            .catch(() => undefined);
-    }, []);
+    const [busyItems, setBusyItems] = useState<string[]>([]);
     // Trong lúc kiểm tra lại voucher, không hiện số tiền giảm cũ.
     const [rechecking, setRechecking] = useState(false);
+    // Thao tác sửa/xóa chạy lần lượt: phản hồi luôn về đúng thứ tự, giỏ cũ không ghi đè giỏ mới.
+    const queue = useRef<Promise<void>>(Promise.resolve());
 
-    /** Kiểm tra lại voucher đã chọn với giỏ mới; không còn hợp lệ thì bỏ và báo lý do. */
+    // Trang có thể được khôi phục từ lịch sử trình duyệt (nút Back sau khi đặt hàng, tab khác vừa sửa giỏ):
+    // luôn tải lại giỏ hiện tại thay vì tin vào props cũ. Chạy trong cùng hàng đợi để không ghi đè thao tác mới hơn.
+    useEffect(() => {
+        queue.current = queue.current.then(() =>
+            cartRequest<Cart>(show.url())
+                .then((current) => router.replaceProp('cart', current))
+                .catch(() => undefined),
+        );
+    }, []);
+    // Voucher đang chọn mới nhất, để kiểm tra lại không dùng danh sách cũ lúc bắt đầu thao tác.
+    const selected = useRef(vouchers);
+    useEffect(() => {
+        selected.current = vouchers;
+    }, [vouchers]);
+
+    /**
+     * Kiểm tra lại voucher đang chọn với giỏ mới. Chỉ ghi kết quả cho mã vẫn đang được chọn;
+     * mã khách vừa chọn hoặc bỏ trong lúc chờ thì giữ nguyên lựa chọn mới hơn.
+     */
     const recheckVouchers = async (next: Cart) => {
         const shops = new Set(next.shops.map((group) => group.shop.id));
-        const applied = Object.values(vouchers).filter((voucher) =>
+        const applied = Object.values(selected.current).filter((voucher) =>
             shops.has(voucher.shopId),
         );
 
-        if (applied.length === 0) {
-            setVouchers({});
-            return;
-        }
-
-        setRechecking(true);
+        setRechecking(applied.length > 0);
         const results = await Promise.all(
             applied.map(async (voucher) => {
                 try {
-                    return await cartRequest<CheckedVoucher>(
-                        validate.url(),
-                        'POST',
-                        { shopId: voucher.shopId, code: voucher.code },
-                    );
+                    return {
+                        sent: voucher,
+                        checked: await cartRequest<CheckedVoucher>(
+                            validate.url(),
+                            'POST',
+                            { shopId: voucher.shopId, code: voucher.code },
+                        ),
+                        error: null,
+                    };
                 } catch (caught) {
-                    toast.warning(
-                        `Đã bỏ voucher ${voucher.code}: ${errorMessage(caught)}`,
-                    );
-
-                    return null;
+                    return {
+                        sent: voucher,
+                        checked: null,
+                        error: errorMessage(caught),
+                    };
                 }
             }),
         );
-        setVouchers(
-            Object.fromEntries(
-                results
-                    .filter((voucher) => voucher !== null)
-                    .map((voucher) => [voucher.shopId, voucher]),
-            ),
+
+        const { vouchers: merged, dropped } = mergeRechecked(
+            selected.current,
+            shops,
+            results,
         );
+        for (const { sent, error } of dropped) {
+            toast.warning(`Đã bỏ voucher ${sent.code}: ${error}`);
+        }
+        selected.current = merged;
+        setVouchers(merged);
         setRechecking(false);
     };
 
-    const change = async (item: CartItem, request: () => Promise<Cart>) => {
-        setBusyItem(item.id);
-        try {
-            const next = await request();
-            // Giữ props trong lịch sử trình duyệt khớp giỏ mới (quay lại trang không hiện giỏ cũ).
-            router.replaceProp('cart', next);
-            router.flushAll();
-            await recheckVouchers(next);
-        } catch (caught) {
-            toast.error(errorMessage(caught));
-        } finally {
-            setBusyItem(null);
-        }
+    const change = (item: CartItem, request: () => Promise<Cart>) => {
+        setBusyItems((ids) => [...ids, item.id]);
+        queue.current = queue.current.then(async () => {
+            try {
+                const next = await request();
+                // Giữ props trong lịch sử trình duyệt khớp giỏ mới (quay lại trang không hiện giỏ cũ).
+                router.replaceProp('cart', next);
+                router.flushAll();
+                await recheckVouchers(next);
+            } catch (caught) {
+                toast.error(errorMessage(caught));
+            } finally {
+                setBusyItems((ids) => ids.filter((id) => id !== item.id));
+            }
+        });
     };
 
     const setQuantity = (item: CartItem, quantity: number) =>
-        void change(item, () =>
+        change(item, () =>
             cartRequest<Cart>(update.url(item.id), 'PATCH', { quantity }),
         );
     const remove = (item: CartItem) =>
-        void change(item, () =>
-            cartRequest<Cart>(destroy.url(item.id), 'DELETE'),
-        );
+        change(item, () => cartRequest<Cart>(destroy.url(item.id), 'DELETE'));
 
     const discount = Object.values(vouchers).reduce(
         (sum, voucher) => sum + toCents(voucher.discountAmount),
@@ -132,24 +148,26 @@ export default function CartPage({ cart }: { cart: Cart }) {
                                     <ShopGroup
                                         key={group.shop.id}
                                         group={group}
-                                        busyItem={busyItem}
+                                        busyItems={busyItems}
                                         onQuantity={setQuantity}
                                         onRemove={remove}
                                         voucher={vouchers[group.shop.id]}
-                                        onVoucher={(voucher) =>
-                                            setVouchers((current) => ({
-                                                ...current,
+                                        onVoucher={(voucher) => {
+                                            const next = {
+                                                ...selected.current,
                                                 [voucher.shopId]: voucher,
-                                            }))
-                                        }
-                                        onVoucherRemoved={() =>
-                                            setVouchers((current) => {
-                                                const rest = { ...current };
-                                                delete rest[group.shop.id];
-
-                                                return rest;
-                                            })
-                                        }
+                                            };
+                                            selected.current = next;
+                                            setVouchers(next);
+                                        }}
+                                        onVoucherRemoved={() => {
+                                            const next = {
+                                                ...selected.current,
+                                            };
+                                            delete next[group.shop.id];
+                                            selected.current = next;
+                                            setVouchers(next);
+                                        }}
                                     />
                                 ))}
                             </div>
@@ -238,7 +256,7 @@ export default function CartPage({ cart }: { cart: Cart }) {
 
 function ShopGroup({
     group,
-    busyItem,
+    busyItems,
     onQuantity,
     onRemove,
     voucher,
@@ -246,7 +264,7 @@ function ShopGroup({
     onVoucherRemoved,
 }: {
     group: CartShop;
-    busyItem: string | null;
+    busyItems: string[];
     onQuantity: (item: CartItem, quantity: number) => void;
     onRemove: (item: CartItem) => void;
     voucher: CheckedVoucher | undefined;
@@ -276,7 +294,7 @@ function ShopGroup({
                     <CartLine
                         key={item.id}
                         item={item}
-                        busy={busyItem === item.id}
+                        busy={busyItems.includes(item.id)}
                         onQuantity={(quantity) => onQuantity(item, quantity)}
                         onRemove={() => onRemove(item)}
                     />
@@ -286,6 +304,7 @@ function ShopGroup({
             <div className="border-t border-kala-field-border/60 px-4 py-3">
                 <CartVoucherBox
                     shopId={group.shop.id}
+                    subtotal={group.subtotal}
                     applied={voucher}
                     onApplied={onVoucher}
                     onRemoved={onVoucherRemoved}

@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Catalog\ProductCatalog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
  * Trang công khai chỉ render khung; dữ liệu lấy từ /api/public/* phía client.
@@ -30,10 +32,19 @@ class StorefrontController extends Controller
         return $this->render('storefront/products');
     }
 
-    /** Chi tiết sản phẩm (SCRUM-80); dữ liệu lấy từ /api/public/products/{slug}. */
-    public function product(string $slug): Response
+    /**
+     * Chi tiết sản phẩm (SCRUM-80); dữ liệu lấy từ /api/public/products/{slug}.
+     * Sản phẩm không tồn tại hoặc không còn bán trả 404 ngay (cùng điều kiện với API), vẫn render trang báo lỗi.
+     */
+    public function product(Request $request, string $slug, ProductCatalog $catalog): Response|HttpResponse
     {
-        return $this->render('storefront/product', ['slug' => $slug]);
+        $page = $this->render('storefront/product', ['slug' => $slug]);
+
+        if ($catalog->listed()->where('products.slug', $slug)->exists()) {
+            return $page;
+        }
+
+        return $page->toResponse($request)->setStatusCode(404);
     }
 
     /** Kết quả tìm kiếm từ ô tìm kiếm trên header: /search?q=... (SCRUM-76). */
