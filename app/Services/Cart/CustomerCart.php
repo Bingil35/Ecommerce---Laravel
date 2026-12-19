@@ -247,17 +247,11 @@ class CustomerCart
                 'stock.quantity as stock_quantity', 'stock.reserved_quantity', 'vm.id as variant_media_id',
             ]);
         $listed = $this->catalog->listed()->whereIn('products.id', $lines->pluck('product_id')->unique())->pluck('products.id')->flip();
-        $options = DB::table('variant_option_values as m')
-            ->join('product_option_values as ov', 'ov.id', '=', 'm.option_value_id')
-            ->join('product_options as o', 'o.id', '=', 'ov.product_option_id')
-            ->whereIn('m.variant_id', $lines->pluck('variant_id'))
-            ->orderBy('o.sort_order')->orderBy('o.id')
-            ->get(['m.variant_id', 'o.name', 'ov.value'])->groupBy('variant_id');
+        $options = $this->catalog->variantOptions($lines->pluck('variant_id'));
 
         return $lines->each(function (stdClass $line) use ($listed, $options): void {
             $line->listed = $listed->has($line->product_id);
-            $line->options = $options->get($line->variant_id, collect())
-                ->map(fn (stdClass $option) => ['name' => (string) $option->name, 'value' => (string) $option->value])->values()->all();
+            $line->options = $options->get($line->variant_id, []);
         });
     }
 

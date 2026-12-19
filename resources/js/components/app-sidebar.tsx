@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import {
     BookOpen,
     ClipboardCheck,
+    ClipboardList,
     FolderGit2,
     LayoutGrid,
     Package,
@@ -28,6 +29,7 @@ import { index as reviews } from '@/routes/admin/product-reviews';
 import { index as managedShops } from '@/routes/admin/shops';
 import { index as managedUsers } from '@/routes/admin/users';
 import { index as coupons } from '@/routes/shop-owner/coupons';
+import { index as orders } from '@/routes/shop-owner/orders';
 import { index as products } from '@/routes/shop-owner/products';
 import { edit as editShop } from '@/routes/shop-owner/shop';
 import type { NavItem } from '@/types';
@@ -60,6 +62,11 @@ export function AppSidebar() {
               ...mainNavItems,
               { title: 'Cửa hàng của tôi', href: editShop(), icon: Store },
               { title: 'Danh mục sản phẩm', href: products(), icon: Package },
+              {
+                  title: 'Đơn hàng của shop',
+                  href: orders(),
+                  icon: ClipboardList,
+              },
               {
                   title: 'Voucher của shop',
                   href: coupons(),
