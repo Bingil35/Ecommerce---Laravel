@@ -31,7 +31,9 @@ Route::inertia('dieu-khoan-su-dung', 'legal/terms')->name('terms');
 */
 
 Route::middleware(['auth', 'active', 'verified'])->group(function () {
-    Route::inertia('dashboard', 'dashboard')->name('dashboard');
+    // Trang chủ của khách hàng là storefront: /dashboard chỉ còn giữ các lớp kiểm tra
+    // (đăng nhập, khóa tài khoản, xác minh email) rồi chuyển về trang chủ.
+    Route::redirect('dashboard', '/')->name('dashboard');
 
     Route::get('shop-registration', [ShopPageController::class, 'registration'])
         ->middleware('role:CUSTOMER')
