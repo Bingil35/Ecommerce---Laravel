@@ -32,6 +32,24 @@ class CustomerOrders
         private ModerationNotifications $notifications,
     ) {}
 
+    /** @return list<array{id: string, orderId: string, title: string, content: string, createdAt: string|null}> */
+    public function recentUpdates(User $user): array
+    {
+        $updates = DB::table('notifications as n')->join('orders as o', 'o.id', '=', 'n.reference_id')
+            ->where('n.reference_type', 'ORDER')->where('n.user_id', $user->id)->where('o.user_id', $user->id)
+            ->orderByDesc('n.created_at')->orderByDesc('n.id')->limit(5)
+            ->get(['n.id', 'n.reference_id', 'n.title', 'n.content', 'n.created_at'])
+            ->map(fn (stdClass $row) => [
+                'id' => (string) $row->id,
+                'orderId' => (string) $row->reference_id,
+                'title' => (string) $row->title,
+                'content' => (string) $row->content,
+                'createdAt' => $this->time($row->created_at),
+            ])->all();
+
+        return array_values($updates);
+    }
+
     /**
      * Đơn mới nhất trước; lọc theo trạng thái đơn con thì chỉ giữ đơn con có trạng thái đó.
      *
@@ -139,7 +157,7 @@ class CustomerOrders
             }
 
             DB::table('suborders')->where('id', $suborder->id)->update(['status' => OrderStatus::Cancelled->value, 'updated_at' => now()]);
-            $this->addHistory($suborder->id, OrderStatus::Pending, OrderStatus::Cancelled, $user, 'Khách hủy đơn: '.$reason);
+            OrderHistory::record($suborder->id, OrderStatus::Pending, OrderStatus::Cancelled, $user, 'Khách hủy đơn: '.$reason);
             $this->audit->record($user, $suborder, $couponId === null ? null : (string) $couponId, $reason);
             $this->recalculateOrder((string) $suborder->order_id);
             $this->settlePayment((string) $suborder->order_id);
@@ -178,7 +196,7 @@ class CustomerOrders
             }
 
             DB::table('suborders')->where('id', $suborder->id)->update(['status' => OrderStatus::Delivered->value, 'updated_at' => now()]);
-            $this->addHistory($suborder->id, OrderStatus::Shipping, OrderStatus::Delivered, $user, 'Khách xác nhận đã nhận hàng.');
+            OrderHistory::record($suborder->id, OrderStatus::Shipping, OrderStatus::Delivered, $user, 'Khách xác nhận đã nhận hàng.');
 
             $this->settlePayment((string) $suborder->order_id);
             $this->notifications->send((int) $suborder->owner_user_id, 'ORDER', (string) $suborder->order_id,
@@ -216,14 +234,6 @@ class CustomerOrders
         abort_if($suborder === null, 404, 'Không tìm thấy đơn hàng.');
 
         return $suborder;
-    }
-
-    private function addHistory(string $suborderId, OrderStatus $from, OrderStatus $to, User $actor, string $note): void
-    {
-        DB::table('orderstatushistories')->insert([
-            'id' => (string) Str::uuid(), 'suborder_id' => $suborderId, 'old_status' => $from->value, 'new_status' => $to->value,
-            'changed_by' => $actor->id, 'note' => Str::limit($note, 255, ''), 'created_at' => now(),
-        ]);
     }
 
     /** Tổng đơn = tổng các đơn con chưa hủy. */
@@ -323,11 +333,7 @@ class CustomerOrders
         $owners = DB::table('shops')->whereIn('id', $suborders->pluck('shop_id'))->pluck('owner_user_id', 'id');
         $shopBySuborder = $suborders->pluck('shop_id', 'id');
 
-        // Cùng một giây thì xếp theo thứ tự trong luồng trạng thái, không theo id ngẫu nhiên.
-        $rank = array_flip(array_map(fn (OrderStatus $case) => $case->value, OrderStatus::cases()));
-
-        return DB::table('orderstatushistories')->whereIn('suborder_id', $suborders->pluck('id'))->get()
-            ->sortBy([['created_at', 'asc'], fn (stdClass $a, stdClass $b) => ($rank[$a->new_status] ?? 99) <=> ($rank[$b->new_status] ?? 99)])
+        return OrderHistory::sort(DB::table('orderstatushistories')->whereIn('suborder_id', $suborders->pluck('id'))->get())
             ->groupBy('suborder_id')
             ->map(fn (Collection $rows, string $suborderId) => $rows->map(fn (stdClass $row) => [
                 'oldStatus' => $row->old_status,
