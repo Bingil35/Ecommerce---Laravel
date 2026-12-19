@@ -94,10 +94,12 @@ class ShopOrders
                 'options' => $item->variant_options === null
                     ? $legacyOptions->get($item->variant_id, [])
                     : json_decode($item->variant_options, true, flags: JSON_THROW_ON_ERROR),
+                'optionsRecordedAtCheckout' => $item->variant_options !== null,
                 'variantImageUrl' => $item->variant_media_id === null ? null : route('product-media', $item->variant_media_id, false),
                 'productImageUrl' => filled($item->thumbnail_url) ? $item->thumbnail_url
                     : ($item->cover_media_id === null ? null : route('product-media', $item->cover_media_id, false)),
                 'quantity' => (int) $item->quantity, 'price' => $this->money($item->price),
+                'subtotal' => VoucherMoney::decimal(VoucherMoney::cents($this->money($item->price)) * (int) $item->quantity),
                 'total' => $this->money($item->total_amount),
             ])->all(),
             'history' => $history->all(),

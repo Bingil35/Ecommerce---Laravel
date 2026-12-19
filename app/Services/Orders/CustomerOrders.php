@@ -36,8 +36,9 @@ class CustomerOrders
     public function recentUpdates(User $user): array
     {
         $updates = DB::table('notifications as n')->join('orders as o', 'o.id', '=', 'n.reference_id')
+            ->leftJoin('notification_sequences as seq', 'seq.notification_id', '=', 'n.id')
             ->where('n.reference_type', 'ORDER')->where('n.user_id', $user->id)->where('o.user_id', $user->id)
-            ->orderByDesc('n.created_at')->orderByDesc('n.id')->limit(5)
+            ->orderByDesc('n.created_at')->orderByRaw('COALESCE(seq.id, 0) DESC')->orderByDesc('n.id')->limit(5)
             ->get(['n.id', 'n.reference_id', 'n.title', 'n.content', 'n.created_at'])
             ->map(fn (stdClass $row) => [
                 'id' => (string) $row->id,

@@ -143,9 +143,20 @@ export default function ShopOrder({
                                         <p className="font-medium">
                                             {item.name}
                                         </p>
+                                        {!item.optionsRecordedAtCheckout && (
+                                            <p className="mt-1 text-xs text-muted-foreground">
+                                                {item.options.length > 0
+                                                    ? 'Phân loại hiện tại (không lưu lúc đặt)'
+                                                    : 'Không lưu phân loại lúc đặt'}
+                                            </p>
+                                        )}
                                         {item.options.length > 0 && (
                                             <ul
-                                                aria-label="Phân loại"
+                                                aria-label={
+                                                    item.optionsRecordedAtCheckout
+                                                        ? 'Phân loại lúc đặt'
+                                                        : 'Phân loại hiện tại'
+                                                }
                                                 className="mt-1 flex flex-wrap gap-1.5"
                                             >
                                                 {item.options.map(
@@ -194,7 +205,7 @@ export default function ShopOrder({
                                         )}
                                     </div>
                                     <span className="col-start-2 font-medium whitespace-nowrap tabular-nums @min-[28rem]:col-start-3">
-                                        {formatPrice(item.total)}
+                                        {formatPrice(item.subtotal)}
                                     </span>
                                 </li>
                             ))}

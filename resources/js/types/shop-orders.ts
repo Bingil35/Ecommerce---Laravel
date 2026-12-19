@@ -26,12 +26,14 @@ export type ShopOrderDetail = ShopOrder & {
         name: string;
         sku: string | null;
         options: { name: string; value: string }[];
+        optionsRecordedAtCheckout: boolean;
         variantImageUrl: string | null;
         productImageUrl: string | null;
         quantity: number;
         price: string;
         originalPrice: string | null;
         productDiscount: string;
+        subtotal: string;
         total: string;
     }[];
     history: (Omit<OrderHistoryEntry, 'oldStatus' | 'newStatus'> & {

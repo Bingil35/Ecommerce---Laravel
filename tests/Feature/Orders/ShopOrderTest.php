@@ -4,10 +4,13 @@ namespace Tests\Feature\Orders;
 
 use App\Models\Shop;
 use App\Models\User;
+use App\Services\Admin\ModerationNotifications;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
+use Ramsey\Uuid\Uuid;
 use Tests\Feature\Cart\Concerns\BuildsCart;
 use Tests\TestCase;
 
@@ -146,6 +149,7 @@ class ShopOrderTest extends TestCase
                 ['name' => 'Màu sắc', 'value' => 'Kem'],
                 ['name' => 'Dung tích', 'value' => '250 ml'],
             ])
+            ->assertJsonPath('data.items.0.optionsRecordedAtCheckout', true)
             ->assertJsonPath('data.items.0.variantImageUrl', '/product-media/'.$this->variantMedia)
             ->assertJsonPath('data.items.0.productImageUrl', '/product-media/'.$this->productMedia);
 
@@ -154,6 +158,7 @@ class ShopOrderTest extends TestCase
 
         $this->getJson($url)->assertOk()
             ->assertJsonPath('data.items.0.options.0.value', 'Xanh')
+            ->assertJsonPath('data.items.0.optionsRecordedAtCheckout', false)
             ->assertJsonPath('data.items.0.variantImageUrl', null)
             ->assertJsonPath('data.items.0.productImageUrl', '/product-media/'.$this->productMedia);
 
@@ -177,6 +182,32 @@ class ShopOrderTest extends TestCase
 
         $this->assertDatabaseHas('suborders', ['id' => $this->own, 'status' => 'PENDING']);
         $this->assertDatabaseCount('notifications', 0);
+    }
+
+    public function test_only_the_latest_five_updates_in_write_order_are_shown_when_timestamps_match(): void
+    {
+        $this->freezeSecond(function (): void {
+            $sender = app(ModerationNotifications::class);
+            // Descending UUIDs make UUID sorting select exactly the wrong five.
+            Str::createUuidsUsingSequence(array_map(
+                fn (int $value) => Uuid::fromString(sprintf('00000000-0000-4000-8000-%012d', $value)),
+                range(6, 1),
+            ));
+            try {
+                foreach (range(1, 6) as $update) {
+                    $sender->send($this->buyer->id, 'ORDER', $this->order, "Cập nhật $update", 'Đã xử lý đơn.');
+                }
+            } finally {
+                Str::createUuidsNormally();
+            }
+        });
+
+        $this->actingAs($this->buyer)->get('/account/orders')->assertInertia(function (Assert $page): void {
+            $page->has('updates', 5);
+            foreach (range(6, 2) as $index => $update) {
+                $page->where("updates.$index.title", "Cập nhật $update");
+            }
+        });
     }
 
     private function change(string $suborder, string $status): TestResponse
@@ -214,5 +245,8 @@ class ShopOrderTest extends TestCase
         ]);
         $this->assertNull($items['Đĩa gốm']['originalPrice']);
         $this->assertSame('0.00', $items['Đĩa gốm']['productDiscount']);
+        $this->assertSame('200000.00', $items['Ly gốm']['subtotal']);
+        $this->assertSame('80000.00', $items['Đĩa gốm']['subtotal']);
+        $this->assertSame('270000.00', number_format(array_sum(array_column($items, 'total')), 2, '.', ''));
     }
 }
