@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 type Movement = {
     id: number;
     actor_name: string;
-    type: 'adjustment' | 'import' | 'checkout';
+    type: 'adjustment' | 'import' | 'checkout' | 'cancel' | 'sale';
     reason: string;
     quantity_before: number;
     quantity_after: number;
@@ -22,6 +22,8 @@ const types: Record<Movement['type'], string> = {
     adjustment: 'Cập nhật tồn kho',
     import: 'Nhập từ tệp',
     checkout: 'Giữ hàng',
+    cancel: 'Trả hàng giữ (đơn bị hủy)',
+    sale: 'Bán hàng (đã giao)',
 };
 
 const dateFormat = new Intl.DateTimeFormat('vi-VN', {

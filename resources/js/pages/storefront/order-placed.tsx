@@ -3,6 +3,7 @@ import { CircleCheck, MapPin, Store } from 'lucide-react';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
 import { formatPrice } from '@/lib/storefront';
 import { products } from '@/routes';
+import { show as orderPage } from '@/routes/account/orders';
 import type { OrderSummary } from '@/types';
 
 export default function OrderPlaced({ order }: { order: OrderSummary }) {
@@ -109,7 +110,13 @@ export default function OrderPlaced({ order }: { order: OrderSummary }) {
                         </section>
                     ))}
 
-                    <div className="text-center">
+                    <div className="flex flex-wrap justify-center gap-3">
+                        <Link
+                            href={orderPage(order.id)}
+                            className="inline-block rounded-full border border-kala-blue px-6 py-2.5 text-sm font-medium text-kala-blue hover:bg-kala-panel"
+                        >
+                            Xem đơn hàng
+                        </Link>
                         <Link
                             href={products()}
                             className="inline-block rounded-full bg-kala-blue px-6 py-2.5 text-sm font-medium text-white hover:bg-kala-blue-hover"
