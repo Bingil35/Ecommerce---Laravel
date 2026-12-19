@@ -32,13 +32,27 @@ class CheckoutPagesTest extends TestCase
         $this->buyer->addresses()->forceCreate(['user_id' => $this->buyer->id, 'recipient_name' => 'A', 'is_default' => true]);
     }
 
+    /**
+     * Gửi lựa chọn như nút "Mua hàng" ở trang giỏ; trả về địa chỉ trang thanh toán (có mã lựa chọn).
+     *
+     * @param  list<string>  $items
+     */
+    private function select(array $items): string
+    {
+        $location = (string) $this->post('/checkout', ['items' => $items])->assertRedirect()->assertSessionHasNoErrors()->headers->get('Location');
+        $this->assertMatchesRegularExpression('#/checkout\?selection=[A-Za-z0-9]{20}\z#', $location);
+
+        return $location;
+    }
+
     public function test_checkout_shows_the_preview_and_the_buyers_addresses(): void
     {
-        $this->actingAs($this->buyer)->post('/checkout', ['items' => [$this->item]])->assertRedirect(route('checkout'));
+        $this->actingAs($this->buyer);
+        $url = $this->select([$this->item]);
 
         // Lựa chọn nằm trong session: tải lại trang thanh toán vẫn thấy đúng các dòng đã chọn.
         foreach ([1, 2] as $visit) {
-            $this->get('/checkout')->assertOk()->assertInertia(fn (Assert $page) => $page
+            $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
                 ->component('storefront/checkout')
                 ->where('error', null)
                 ->where('preview.total', '250000.00')
@@ -50,11 +64,32 @@ class CheckoutPagesTest extends TestCase
 
     public function test_checkout_explains_when_nothing_valid_was_selected(): void
     {
-        $this->actingAs($this->buyer)->get('/checkout')->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->where('preview', null)->where('error', 'Không có sản phẩm hợp lệ để đặt. Vui lòng chọn lại trong giỏ hàng.'));
-        $this->post('/checkout', ['items' => [(string) Str::uuid()]])->assertRedirect(route('checkout'));
-        $this->get('/checkout')->assertOk()->assertInertia(fn (Assert $page) => $page
+        $this->actingAs($this->buyer);
+        $nothing = 'Không có sản phẩm hợp lệ để đặt. Vui lòng chọn lại trong giỏ hàng.';
+        foreach (['/checkout', '/checkout?selection=khongcoma'] as $url) {
+            $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where('preview', null)->where('error', $nothing));
+        }
+
+        $this->get($this->select([(string) Str::uuid()]))->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('preview', null)->where('error', 'Một số sản phẩm không còn trong giỏ hàng. Vui lòng tải lại giỏ hàng.'));
+    }
+
+    public function test_each_tab_keeps_its_own_selection(): void
+    {
+        $shop = $this->openShop(['shop_name' => 'Shop Vải']);
+        $variant = $this->sellable($shop, 'ao', '80000');
+        $other = (string) collect($this->addToCart($this->buyer, $variant)->json('data.shops'))
+            ->flatMap(fn (array $group) => $group['items'])->firstWhere('variantId', $variant)['id'];
+        $this->actingAs($this->buyer);
+
+        // Tab đầu mở thanh toán nhóm A, tab thứ hai mở nhóm B, rồi tải lại tab đầu: vẫn là nhóm A.
+        $first = $this->select([$this->item]);
+        $second = $this->select([$other]);
+
+        $this->get($first)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('preview.total', '250000.00')->where('preview.shops.0.shop.name', 'Shop Gỗ'));
+        $this->get($second)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('preview.total', '80000.00')->where('preview.shops.0.shop.name', 'Shop Vải'));
     }
 
     public function test_up_to_200_lines_can_be_sent_to_checkout_at_once(): void
@@ -62,13 +97,23 @@ class CheckoutPagesTest extends TestCase
         $lines = fn (int $count) => array_map(fn () => (string) Str::uuid(), range(1, $count));
         $this->actingAs($this->buyer);
 
-        $this->post('/checkout', ['items' => $lines(200)])->assertRedirect(route('checkout'))->assertSessionHasNoErrors();
-        $this->assertCount(200, session('checkout.selection.items'));
+        $this->select($lines(200));
+        $this->assertCount(200, collect(session('checkout.selections'))->last()['items']);
 
         $this->from('/cart')->post('/checkout', ['items' => $lines(201)])->assertRedirect('/cart')
             ->assertSessionHasErrors(['items' => 'Mỗi đơn chỉ đặt tối đa 200 dòng sản phẩm.']);
-        // Lựa chọn hợp lệ trước đó không bị ghi đè bởi yêu cầu sai.
-        $this->assertCount(200, session('checkout.selection.items'));
+        // Yêu cầu sai không tạo lựa chọn mới và không đụng lựa chọn cũ.
+        $this->assertCount(1, session('checkout.selections'));
+    }
+
+    public function test_only_the_latest_10_selections_are_kept(): void
+    {
+        $this->actingAs($this->buyer);
+        $urls = array_map(fn () => $this->select([$this->item]), range(1, 11));
+
+        $this->assertCount(10, session('checkout.selections'));
+        $this->get($urls[0])->assertOk()->assertInertia(fn (Assert $page) => $page->where('preview', null));
+        $this->get($urls[10])->assertOk()->assertInertia(fn (Assert $page) => $page->where('preview.total', '250000.00'));
     }
 
     public function test_only_the_buyer_sees_the_order_placed_page(): void

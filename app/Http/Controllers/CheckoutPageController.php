@@ -11,6 +11,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -20,8 +21,11 @@ use Inertia\Response;
  */
 class CheckoutPageController extends Controller
 {
-    /** Khóa session giữ các dòng giỏ và voucher khách chọn để thanh toán. */
-    private const SELECTION = 'checkout.selection';
+    /** Khóa session giữ các lựa chọn thanh toán: mỗi lần bấm "Mua hàng" một mã riêng, nên mỗi tab giữ lựa chọn của mình. */
+    private const SELECTIONS = 'checkout.selections';
+
+    /** Chỉ giữ bấy nhiêu lựa chọn gần nhất để session không phình (mỗi lựa chọn tối đa 200 dòng). */
+    private const MAX_SELECTIONS = 10;
 
     public function __construct(private readonly Checkout $checkout) {}
 
@@ -31,19 +35,24 @@ class CheckoutPageController extends Controller
      */
     public function select(CheckoutRequest $request): RedirectResponse
     {
-        $request->session()->put(self::SELECTION, [
-            'items' => $request->itemIds(),
-            'coupons' => $request->validated('coupons', []),
-        ]);
+        $token = Str::random(20);
+        $selections = $request->session()->get(self::SELECTIONS);
+        $selections = is_array($selections) ? $selections : [];
+        $selections[$token] = ['items' => $request->itemIds(), 'coupons' => $request->validated('coupons', [])];
+        $request->session()->put(self::SELECTIONS, array_slice($selections, -self::MAX_SELECTIONS, null, true));
 
-        return to_route('checkout');
+        return to_route('checkout', ['selection' => $token]);
     }
 
-    /** /checkout: xem lại các dòng đã chọn ở trang giỏ hàng (lưu trong session, tải lại trang vẫn giữ). */
+    /**
+     * /checkout?selection=...: xem lại các dòng đã chọn ở trang giỏ hàng. Lựa chọn nằm trong session theo mã trên URL:
+     * tải lại trang vẫn giữ, và mở thanh toán ở tab khác không ghi đè lựa chọn của tab này.
+     */
     public function show(Request $request, #[CurrentUser] User $user): Response
     {
-        $selection = $request->session()->get(self::SELECTION);
-        $selection = is_array($selection) ? $selection : [];
+        $token = $request->query('selection');
+        $selections = $request->session()->get(self::SELECTIONS);
+        $selection = is_string($token) && is_array($selections) && is_array($selections[$token] ?? null) ? $selections[$token] : [];
         $input = Validator::make($selection, (new CheckoutRequest)->rules());
         $preview = null;
         $error = null;
