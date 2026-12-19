@@ -15,6 +15,8 @@ import {
     toggleLine,
 } from '@/lib/cart-selection';
 import { mergeRechecked } from '@/lib/cart-vouchers';
+import { createSerialQueue } from '@/lib/serial-queue';
+import type { SerialQueue } from '@/lib/serial-queue';
 import { formatNumber, formatPrice } from '@/lib/storefront';
 import { cn } from '@/lib/utils';
 import { products } from '@/routes';
@@ -41,18 +43,19 @@ export default function CartPage({ cart }: { cart: Cart }) {
     const [starting, setStarting] = useState(false);
     // Trong lúc kiểm tra lại voucher, không hiện số tiền giảm cũ.
     const [rechecking, setRechecking] = useState(false);
-    // Thao tác sửa/xóa chạy lần lượt: phản hồi luôn về đúng thứ tự, giỏ cũ không ghi đè giỏ mới.
-    const queue = useRef<Promise<void>>(Promise.resolve());
+    // Sửa số lượng, xóa dòng và áp dụng voucher chạy lần lượt trong một hàng: phản hồi luôn về đúng thứ tự,
+    // giỏ cũ không ghi đè giỏ mới, và voucher luôn được kiểm tra trên giỏ mới nhất.
+    const [queue] = useState(createSerialQueue);
 
     // Trang có thể được khôi phục từ lịch sử trình duyệt (nút Back sau khi đặt hàng, tab khác vừa sửa giỏ):
     // luôn tải lại giỏ hiện tại thay vì tin vào props cũ. Chạy trong cùng hàng đợi để không ghi đè thao tác mới hơn.
     useEffect(() => {
-        queue.current = queue.current.then(() =>
+        void queue.run(() =>
             cartRequest<Cart>(show.url())
                 .then((current) => router.replaceProp('cart', current))
                 .catch(() => undefined),
         );
-    }, []);
+    }, [queue]);
     // Voucher đang chọn mới nhất, để kiểm tra lại không dùng danh sách cũ lúc bắt đầu thao tác.
     const selected = useRef(vouchers);
     useEffect(() => {
@@ -107,7 +110,7 @@ export default function CartPage({ cart }: { cart: Cart }) {
 
     const change = (item: CartItem, request: () => Promise<Cart>) => {
         setBusyItems((ids) => [...ids, item.id]);
-        queue.current = queue.current.then(async () => {
+        void queue.run(async () => {
             try {
                 const next = await request();
                 // Giữ props trong lịch sử trình duyệt khớp giỏ mới (quay lại trang không hiện giỏ cũ).
@@ -259,6 +262,7 @@ export default function CartPage({ cart }: { cart: Cart }) {
                                             )
                                         }
                                         busyItems={busyItems}
+                                        queue={queue}
                                         onQuantity={setQuantity}
                                         onRemove={remove}
                                         voucher={vouchers[group.shop.id]}
@@ -359,6 +363,7 @@ function ShopGroup({
     selectionFull,
     onSelect,
     busyItems,
+    queue,
     onQuantity,
     onRemove,
     voucher,
@@ -370,6 +375,7 @@ function ShopGroup({
     selectionFull: boolean;
     onSelect: (item: CartItem) => void;
     busyItems: string[];
+    queue: SerialQueue;
     onQuantity: (item: CartItem, quantity: number) => void;
     onRemove: (item: CartItem) => void;
     voucher: CheckedVoucher | undefined;
@@ -416,6 +422,7 @@ function ShopGroup({
                 <CartVoucherBox
                     shopId={group.shop.id}
                     subtotal={group.subtotal}
+                    queue={queue}
                     applied={voucher}
                     onApplied={onVoucher}
                     onRemoved={onVoucherRemoved}
