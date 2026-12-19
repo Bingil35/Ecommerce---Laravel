@@ -264,9 +264,13 @@ class Checkout
 
         $allocations = self::allocate($discount, array_column($lines, 'total'));
         foreach ($lines as $index => $line) {
+            $originalPrice = $line['item']['comparePrice'];
             DB::table('orderdetails')->insert([
                 'id' => $line['id'], 'suborder_id' => $suborderId, 'variant_id' => $line['item']['variantId'],
                 'product_name' => $line['item']['productName'], 'price' => $line['item']['price'], 'quantity' => $line['item']['quantity'],
+                'variant_options' => json_encode($line['item']['options'], JSON_THROW_ON_ERROR),
+                'original_price' => $originalPrice !== null && VoucherMoney::cents($originalPrice) > VoucherMoney::cents($line['item']['price'])
+                    ? $originalPrice : null,
                 'discount_amount' => VoucherMoney::decimal($allocations[$index]),
                 'total_amount' => VoucherMoney::decimal($line['total'] - $allocations[$index]),
             ]);
