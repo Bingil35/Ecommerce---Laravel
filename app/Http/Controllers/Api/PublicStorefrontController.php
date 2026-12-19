@@ -5,12 +5,13 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Storefront\SearchProductsRequest;
 use App\Http\Responses\ApiResponse;
+use App\Services\Storefront\ProductDetail;
 use App\Services\Storefront\PublicStorefront;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * Trang chủ, danh mục và tìm kiếm sản phẩm công khai (SCRUM-71, SCRUM-75): /api/public/..., không cần đăng nhập.
+ * Trang chủ, danh mục, tìm kiếm và chi tiết sản phẩm công khai (SCRUM-71, SCRUM-75, SCRUM-78): /api/public/..., không cần đăng nhập.
  */
 class PublicStorefrontController extends Controller
 {
@@ -40,6 +41,16 @@ class PublicStorefrontController extends Controller
     {
         return ApiResponse::success('Lấy danh sách sản phẩm thành công.',
             $this->storefront->productPage($request->filters(), $request->page(), $request->perPage()));
+    }
+
+    public function product(string $slug, ProductDetail $details): JsonResponse
+    {
+        return ApiResponse::success('Lấy chi tiết sản phẩm thành công.', $details->show($slug));
+    }
+
+    public function relatedProducts(string $slug, ProductDetail $details): JsonResponse
+    {
+        return ApiResponse::success('Lấy sản phẩm liên quan thành công.', $details->related($slug));
     }
 
     public function shops(Request $request): JsonResponse

@@ -125,6 +125,21 @@ class PublicStorefront
         ])->all();
     }
 
+    /**
+     * Sản phẩm công khai khác cùng danh mục với $product, nổi bật trước rồi mới nhất (SCRUM-78).
+     *
+     * @param  Collection<int, stdClass>  $categories  cây từ ProductCatalog::categories()
+     * @return array<int, array<string, mixed>>
+     */
+    public function relatedTo(string $product, string $category, int $limit, Collection $categories): array
+    {
+        $items = $this->products($categories)->where('products.category_id', $category)->where('products.id', '<>', $product)
+            ->reorder()->orderByDesc('products.is_featured')->orderByDesc('products.created_at')->orderBy('products.id')
+            ->limit($limit)->get();
+
+        return $this->present($items, $categories);
+    }
+
     private function openShop(string $slug): Shop
     {
         $shop = Shop::query()->openForSales()->where('slug', $slug)->first();
@@ -198,7 +213,7 @@ class PublicStorefront
     }
 
     /** @return array<string, mixed> */
-    private function shop(Shop $shop): array
+    public function shop(Shop $shop): array
     {
         return [
             'id' => $shop->id,
