@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { cartRequest, errorMessage } from '@/lib/cart-api';
+import type { SerialQueue } from '@/lib/serial-queue';
 import { formatPrice } from '@/lib/storefront';
 import { index as vouchersApi, validate } from '@/routes/api/customer/coupons';
 import type { CartVoucher, CheckedVoucher } from '@/types';
@@ -30,12 +31,14 @@ function describe(voucher: CartVoucher): string {
 export function CartVoucherBox({
     shopId,
     subtotal,
+    queue,
     applied,
     onApplied,
     onRemoved,
 }: {
     shopId: string;
     subtotal: string;
+    queue: SerialQueue;
     applied: CheckedVoucher | undefined;
     onApplied: (voucher: CheckedVoucher) => void;
     onRemoved: () => void;
@@ -85,12 +88,16 @@ export function CartVoucherBox({
         setChecking(true);
         setError(null);
         try {
-            onApplied(
-                await cartRequest<CheckedVoucher>(validate.url(), 'POST', {
-                    shopId,
-                    code: value,
-                }),
-            );
+            // Chạy chung hàng với sửa/xóa dòng giỏ: chờ các thao tác đang chạy xong rồi mới kiểm tra mã
+            // trên giỏ mới nhất, và ghi nhận mã ngay trong lượt của mình để thao tác giỏ sau đó kiểm tra lại mã này.
+            await queue.run(async () => {
+                onApplied(
+                    await cartRequest<CheckedVoucher>(validate.url(), 'POST', {
+                        shopId,
+                        code: value,
+                    }),
+                );
+            });
             setCode('');
             setOpen(false);
         } catch (caught) {

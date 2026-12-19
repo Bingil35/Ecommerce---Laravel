@@ -7,6 +7,8 @@ import { QuantityStepper } from '@/components/storefront/quantity-stepper';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
 import { cartRequest, errorMessage } from '@/lib/cart-api';
 import { mergeRechecked } from '@/lib/cart-vouchers';
+import { createSerialQueue } from '@/lib/serial-queue';
+import type { SerialQueue } from '@/lib/serial-queue';
 import { formatNumber, formatPrice } from '@/lib/storefront';
 import { cn } from '@/lib/utils';
 import { products } from '@/routes';
@@ -28,8 +30,9 @@ export default function CartPage({ cart }: { cart: Cart }) {
     const [busyItems, setBusyItems] = useState<string[]>([]);
     // Trong lúc kiểm tra lại voucher, không hiện số tiền giảm cũ.
     const [rechecking, setRechecking] = useState(false);
-    // Thao tác sửa/xóa chạy lần lượt: phản hồi luôn về đúng thứ tự, giỏ cũ không ghi đè giỏ mới.
-    const queue = useRef<Promise<void>>(Promise.resolve());
+    // Sửa số lượng, xóa dòng và áp dụng voucher chạy lần lượt trong một hàng: phản hồi luôn về đúng thứ tự,
+    // giỏ cũ không ghi đè giỏ mới, và voucher luôn được kiểm tra trên giỏ mới nhất.
+    const [queue] = useState(createSerialQueue);
     // Voucher đang chọn mới nhất, để kiểm tra lại không dùng danh sách cũ lúc bắt đầu thao tác.
     const selected = useRef(vouchers);
     useEffect(() => {
@@ -84,7 +87,7 @@ export default function CartPage({ cart }: { cart: Cart }) {
 
     const change = (item: CartItem, request: () => Promise<Cart>) => {
         setBusyItems((ids) => [...ids, item.id]);
-        queue.current = queue.current.then(async () => {
+        void queue.run(async () => {
             try {
                 const next = await request();
                 // Giữ props trong lịch sử trình duyệt khớp giỏ mới (quay lại trang không hiện giỏ cũ).
@@ -134,6 +137,7 @@ export default function CartPage({ cart }: { cart: Cart }) {
                                         key={group.shop.id}
                                         group={group}
                                         busyItems={busyItems}
+                                        queue={queue}
                                         onQuantity={setQuantity}
                                         onRemove={remove}
                                         voucher={vouchers[group.shop.id]}
@@ -210,6 +214,7 @@ export default function CartPage({ cart }: { cart: Cart }) {
 function ShopGroup({
     group,
     busyItems,
+    queue,
     onQuantity,
     onRemove,
     voucher,
@@ -218,6 +223,7 @@ function ShopGroup({
 }: {
     group: CartShop;
     busyItems: string[];
+    queue: SerialQueue;
     onQuantity: (item: CartItem, quantity: number) => void;
     onRemove: (item: CartItem) => void;
     voucher: CheckedVoucher | undefined;
@@ -258,6 +264,7 @@ function ShopGroup({
                 <CartVoucherBox
                     shopId={group.shop.id}
                     subtotal={group.subtotal}
+                    queue={queue}
                     applied={voucher}
                     onApplied={onVoucher}
                     onRemoved={onVoucherRemoved}
