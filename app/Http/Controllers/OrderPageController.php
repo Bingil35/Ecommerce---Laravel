@@ -31,8 +31,9 @@ class OrderPageController extends Controller
         return $this->render('storefront/orders', [
             'orders' => $this->orders->list($user, $status, $page),
             'status' => $status?->value,
+            'updates' => $this->orders->recentUpdates($user),
             'statuses' => array_map(fn (OrderStatus $case) => ['value' => $case->value, 'label' => $case->label()],
-                array_values(array_filter(OrderStatus::cases(), fn (OrderStatus $case) => $case !== OrderStatus::Confirmed))),
+                OrderStatus::cases()),
         ]);
     }
 

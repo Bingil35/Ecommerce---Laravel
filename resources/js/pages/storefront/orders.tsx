@@ -1,5 +1,11 @@
 import { Head, Link } from '@inertiajs/react';
-import { ChevronLeft, ChevronRight, ImageOff, Package } from 'lucide-react';
+import {
+    Bell,
+    ChevronLeft,
+    ChevronRight,
+    ImageOff,
+    Package,
+} from 'lucide-react';
 import {
     OrderStatusBadge,
     formatDateTime,
@@ -16,10 +22,18 @@ export default function Orders({
     orders,
     status,
     statuses,
+    updates,
 }: {
     orders: OrderPage;
     status: OrderStatus | null;
     statuses: { value: OrderStatus; label: string }[];
+    updates: {
+        id: string;
+        orderId: string;
+        title: string;
+        content: string;
+        createdAt: string | null;
+    }[];
 }) {
     const { page, lastPage, total } = orders.pagination;
     const href = (target: { status?: OrderStatus | null; page?: number }) =>
@@ -47,6 +61,45 @@ export default function Orders({
                     >
                         Đơn hàng của tôi
                     </h1>
+
+                    {updates.length > 0 && (
+                        <section
+                            aria-label="Thông báo đơn hàng"
+                            className="rounded-xl bg-white px-4 py-3"
+                        >
+                            <h2 className="flex items-center gap-2 font-semibold text-kala-navy">
+                                <Bell
+                                    className="size-4 text-kala-blue"
+                                    aria-hidden="true"
+                                />{' '}
+                                Cập nhật đơn hàng
+                            </h2>
+                            <ul className="mt-2 divide-y divide-kala-field-border/60">
+                                {updates.map((update) => (
+                                    <li key={update.id}>
+                                        <Link
+                                            href={show(update.orderId)}
+                                            className="block rounded py-2 text-sm hover:bg-kala-page"
+                                        >
+                                            <span className="flex flex-wrap items-baseline justify-between gap-x-4">
+                                                <span className="font-medium text-kala-blue">
+                                                    {update.title}
+                                                </span>
+                                                <span className="text-xs text-kala-muted">
+                                                    {formatDateTime(
+                                                        update.createdAt,
+                                                    )}
+                                                </span>
+                                            </span>
+                                            <span className="text-kala-navy">
+                                                {update.content}
+                                            </span>
+                                        </Link>
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
 
                     <nav
                         aria-label="Lọc theo trạng thái"

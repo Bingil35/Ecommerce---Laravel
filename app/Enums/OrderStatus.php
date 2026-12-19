@@ -5,8 +5,8 @@ namespace App\Enums;
 /**
  * Trạng thái đơn con (suborders.status), cùng bộ giá trị với bản Spring.
  *
- * Luồng: PENDING (chờ shop xác nhận) → SHIPPING (shop đã xác nhận, đang giao) → DELIVERED (khách xác nhận đã nhận).
- * Khách chỉ tự hủy được khi còn PENDING. CONFIRMED để dành cho luồng xử lý tại shop (SCRUM-126) nếu cần bước riêng.
+ * Shop chuyển PENDING → CONFIRMED → SHIPPING; khách xác nhận đã nhận để chuyển sang DELIVERED.
+ * Khách chỉ tự hủy được khi còn PENDING.
  */
 enum OrderStatus: string
 {
@@ -15,6 +15,15 @@ enum OrderStatus: string
     case Shipping = 'SHIPPING';
     case Delivered = 'DELIVERED';
     case Cancelled = 'CANCELLED';
+
+    public function nextForShop(): ?self
+    {
+        return match ($this) {
+            self::Pending => self::Confirmed,
+            self::Confirmed => self::Shipping,
+            default => null,
+        };
+    }
 
     public function label(): string
     {
