@@ -40,7 +40,7 @@ function fallbackMessage(status: number): string {
  */
 export async function cartRequest<T>(
     url: string,
-    method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
     body?: Record<string, unknown>,
 ): Promise<T> {
     let response: Response;

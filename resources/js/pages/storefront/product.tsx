@@ -8,6 +8,7 @@ import {
     ProductGridSkeleton,
 } from '@/components/storefront/product-grid';
 import { ProductGallery } from '@/components/storefront/product-gallery';
+import { ProductReviews } from '@/components/storefront/product-reviews';
 import { SectionHeading } from '@/components/storefront/section-heading';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
 import { VariantPicker } from '@/components/storefront/variant-picker';
@@ -177,8 +178,13 @@ function ProductView({ product }: { product: PublicProductDetail }) {
                                             1,
                                         )}
                                     </span>
-                                    ({formatNumber(product.ratingCount)} đánh
-                                    giá)
+                                    <a
+                                        href="#product-reviews"
+                                        className="hover:text-kala-blue hover:underline"
+                                    >
+                                        ({formatNumber(product.ratingCount)}{' '}
+                                        đánh giá)
+                                    </a>
                                 </>
                             ) : (
                                 'Chưa có đánh giá'
@@ -301,6 +307,8 @@ function ProductView({ product }: { product: PublicProductDetail }) {
                     </p>
                 )}
             </section>
+
+            <ProductReviews slug={product.slug} />
         </article>
     );
 }
