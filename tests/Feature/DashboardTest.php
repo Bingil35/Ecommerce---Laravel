@@ -24,4 +24,12 @@ class DashboardTest extends TestCase
         $response = $this->get(route('dashboard'));
         $response->assertRedirect(route('home'));
     }
+
+    public function test_the_dashboard_redirect_keeps_the_query_string()
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->get(route('dashboard', ['verified' => 1]))
+            ->assertRedirect(route('home', ['verified' => 1]));
+    }
 }

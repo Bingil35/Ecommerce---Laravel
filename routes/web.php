@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\ProductReviewController;
 use App\Http\Controllers\ProductMediaController;
 use App\Http\Controllers\Shop\ShopPageController;
 use App\Http\Controllers\StorefrontController;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', StorefrontController::class)->name('home');
@@ -33,7 +34,9 @@ Route::inertia('dieu-khoan-su-dung', 'legal/terms')->name('terms');
 Route::middleware(['auth', 'active', 'verified'])->group(function () {
     // Trang chủ của khách hàng là storefront: /dashboard chỉ còn giữ các lớp kiểm tra
     // (đăng nhập, khóa tài khoản, xác minh email) rồi chuyển về trang chủ.
-    Route::redirect('dashboard', '/')->name('dashboard');
+    // Giữ nguyên query string (vd. ?verified=1 sau khi xác minh email để hiện thông báo).
+    Route::get('dashboard', fn (Request $request) => redirect()->route('home', $request->query()))
+        ->name('dashboard');
 
     Route::get('shop-registration', [ShopPageController::class, 'registration'])
         ->middleware('role:CUSTOMER')
