@@ -16,12 +16,20 @@ class DashboardTest extends TestCase
         $response->assertRedirect(route('login'));
     }
 
-    public function test_authenticated_users_can_visit_the_dashboard()
+    public function test_authenticated_users_are_sent_from_the_dashboard_to_the_home_page()
     {
         $user = User::factory()->create();
         $this->actingAs($user);
 
         $response = $this->get(route('dashboard'));
-        $response->assertOk();
+        $response->assertRedirect(route('home'));
+    }
+
+    public function test_the_dashboard_redirect_keeps_the_query_string()
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->get(route('dashboard', ['verified' => 1]))
+            ->assertRedirect(route('home', ['verified' => 1]));
     }
 }

@@ -91,7 +91,7 @@ class AccountShopManagementTest extends TestCase
         $this->actingAs($this->admin)->patchJson('/api/admin/users/'.$target->id.'/status', [
             'status' => 'ACTIVE', 'version' => $this->userVersion($target),
         ])->assertOk();
-        $this->actingAs($target->refresh())->get('/dashboard')->assertOk();
+        $this->actingAs($target->refresh())->get('/dashboard')->assertRedirect('/');
     }
 
     public function test_admin_cannot_lock_their_own_account_or_overwrite_a_stale_user_status(): void

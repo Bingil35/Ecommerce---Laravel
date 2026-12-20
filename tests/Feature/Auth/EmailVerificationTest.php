@@ -7,6 +7,7 @@ use Illuminate\Auth\Events\Verified;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Testing\TestResponse;
 use Laravel\Fortify\Features;
 use Tests\TestCase;
 
@@ -57,6 +58,22 @@ class EmailVerificationTest extends TestCase
 
         $this->assertTrue($user->fresh()->hasVerifiedEmail());
         $response->assertRedirect(route('dashboard', absolute: false).'?verified=1');
+    }
+
+    public function test_verified_customers_land_on_the_home_page_with_the_verified_flag()
+    {
+        $user = User::factory()->unverified()->create();
+
+        $verificationUrl = URL::temporarySignedRoute(
+            'verification.verify',
+            now()->addMinutes(60),
+            ['id' => $user->id, 'hash' => sha1($user->email)],
+        );
+
+        [$finalUrl, $response] = $this->actingAs($user)->followRedirectChain($verificationUrl);
+
+        $this->assertSame(route('home', ['verified' => 1]), $finalUrl);
+        $response->assertOk();
     }
 
     public function test_email_is_not_verified_with_invalid_hash()
@@ -124,5 +141,27 @@ class EmailVerificationTest extends TestCase
 
         Event::assertNotDispatched(Verified::class);
         $this->assertTrue($user->fresh()->hasVerifiedEmail());
+    }
+
+    /**
+     * Đi theo toàn bộ chuỗi chuyển hướng và trả về URL đích cuối cùng cùng response của nó.
+     *
+     * @return array{0: string, 1: TestResponse}
+     */
+    private function followRedirectChain(string $url): array
+    {
+        $start = $url;
+
+        for ($hops = 0; $hops < 10; $hops++) {
+            $response = $this->get($url);
+
+            if (! $response->isRedirect()) {
+                return [$url, $response];
+            }
+
+            $url = url($response->headers->get('Location'));
+        }
+
+        $this->fail('Quá nhiều lần chuyển hướng, bắt đầu từ '.$start);
     }
 }
