@@ -29,6 +29,9 @@ class PublicApiSensitiveDataTest extends TestCase
 
     private const COST_PRICE = '43210.98';
 
+    /** sold_quantity, low_stock_threshold của tồn kho. */
+    private const INVENTORY_SECRETS = ['9173', '4242'];
+
     /** Tên khóa không được xuất hiện ở bất kỳ cấp nào của JSON, cả snake_case lẫn camelCase. */
     private const FORBIDDEN_KEYS = [
         'password', 'email', 'remember_token', 'rememberToken', 'phone',
@@ -59,7 +62,7 @@ class PublicApiSensitiveDataTest extends TestCase
             [['price' => 100, 'cost_price' => self::COST_PRICE]]);
         $variant = DB::table('product_variants')->where('product_id', $product)->value('id');
         $this->insertRow('inventories', [
-            'variant_id' => $variant, 'quantity' => 50, 'reserved_quantity' => 17, 'sold_quantity' => 9173, 'low_stock_threshold' => 4242,
+            'variant_id' => $variant, 'quantity' => 50, 'reserved_quantity' => 17, 'sold_quantity' => (int) self::INVENTORY_SECRETS[0], 'low_stock_threshold' => (int) self::INVENTORY_SECRETS[1],
         ]);
     }
 
@@ -80,8 +83,14 @@ class PublicApiSensitiveDataTest extends TestCase
         $json = json_encode($response->json(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         foreach ([self::OWNER_EMAIL, self::SHOP_EMAIL, self::SHOP_PHONE, self::COST_PRICE, $this->passwordHash,
-            $this->rememberToken, '9173', '4242', 'Ngõ Bí Mật', 'Phường Kín'] as $secret) {
+            $this->rememberToken, 'Ngõ Bí Mật', 'Phường Kín'] as $secret) {
             $this->assertStringNotContainsString($secret, $json, "$uri lộ giá trị $secret");
+        }
+        // sold_quantity và low_stock_threshold chỉ tìm dạng số đứng riêng: UUID ngẫu nhiên có thể tình cờ
+        // chứa "4242" (vd. ...-fc58-4242-9316-...) làm test lỗi chập chờn. Ký tự hex, "-" hay "." ở hai bên
+        // nghĩa là chuỗi nằm trong UUID/số khác; rò rỉ thật ("lowStockThreshold":4242 hay "4242") vẫn bị bắt.
+        foreach (self::INVENTORY_SECRETS as $secret) {
+            $this->assertDoesNotMatchRegularExpression("/(?<![0-9a-f.-])$secret(?![0-9a-f.-])/i", $json, "$uri lộ giá trị $secret");
         }
         $leaked = array_intersect(self::FORBIDDEN_KEYS, $this->keys($response->json()));
         $this->assertSame([], array_values($leaked), "$uri lộ trường: ".implode(', ', $leaked));
