@@ -3,7 +3,6 @@
 namespace App\Services\Wishlist;
 
 use App\Models\User;
-use App\Models\Wishlist;
 use App\Services\Catalog\ProductCatalog;
 use App\Services\Storefront\PublicStorefront;
 use Illuminate\Database\Query\Builder;
@@ -81,20 +80,27 @@ class CustomerWishlist
         abort_unless($this->catalog->visible($productId), 404, 'Không tìm thấy sản phẩm.');
 
         return DB::transaction(function () use ($user, $productId): bool {
-            // firstOrCreate dùng createOrFirst khi chưa có: hai request đồng thời vẫn chỉ tạo một wishlist.
-            $wishlist = Wishlist::query()->firstOrCreate(['user_id' => $user->id]);
+            // Câu lệnh đầu tiên phải là ghi. Transaction SQLite DEFERRED chỉ lấy khóa ghi ở câu ghi đầu tiên:
+            // nếu đọc trước (như firstOrCreate), hai request đồng thời cùng giữ khóa đọc rồi tranh nhau nâng
+            // lên khóa ghi, và SQLite trả "database is locked" ngay thay vì chờ busy_timeout. Ghi trước thì
+            // request sau chỉ chờ request trước commit. unique(user_id) + insertOrIgnore vẫn giữ một wishlist/user.
+            $now = now();
+            DB::table('wishlists')->insertOrIgnore([
+                'id' => (string) Str::uuid7(), 'user_id' => $user->id, 'created_at' => $now, 'updated_at' => $now,
+            ]);
+            $wishlistId = (string) DB::table('wishlists')->where('user_id', $user->id)->value('id');
             $inserted = DB::table('wishlistitems')->insertOrIgnore([
                 'id' => (string) Str::uuid7(),
-                'wishlist_id' => $wishlist->id,
+                'wishlist_id' => $wishlistId,
                 'product_id' => $productId,
-                'created_at' => now(),
+                'created_at' => $now,
             ]);
             if ($inserted > 0) {
-                $wishlist->touch();
+                DB::table('wishlists')->where('id', $wishlistId)->update(['updated_at' => $now]);
             }
 
             return $inserted > 0;
-        });
+        }, 3); // Phòng hờ: Laravel chạy lại cả transaction khi gặp lỗi khóa/deadlock (ví dụ hết busy_timeout).
     }
 
     /** Bỏ sản phẩm khỏi wishlist, idempotent: không có dòng nào cũng coi là thành công. */
