@@ -86,14 +86,31 @@ class PublicApiSensitiveDataTest extends TestCase
             $this->rememberToken, 'Ngõ Bí Mật', 'Phường Kín'] as $secret) {
             $this->assertStringNotContainsString($secret, $json, "$uri lộ giá trị $secret");
         }
-        // sold_quantity và low_stock_threshold chỉ tìm dạng số đứng riêng: UUID ngẫu nhiên có thể tình cờ
-        // chứa "4242" (vd. ...-fc58-4242-9316-...) làm test lỗi chập chờn. Ký tự hex, "-" hay "." ở hai bên
-        // nghĩa là chuỗi nằm trong UUID/số khác; rò rỉ thật ("lowStockThreshold":4242 hay "4242") vẫn bị bắt.
-        foreach (self::INVENTORY_SECRETS as $secret) {
-            $this->assertDoesNotMatchRegularExpression("/(?<![0-9a-f.-])$secret(?![0-9a-f.-])/i", $json, "$uri lộ giá trị $secret");
-        }
+        $leaked = self::inventoryLeaks($json);
+        $this->assertSame([], $leaked, "$uri lộ giá trị tồn kho: ".implode(', ', $leaked));
         $leaked = array_intersect(self::FORBIDDEN_KEYS, $this->keys($response->json()));
         $this->assertSame([], array_values($leaked), "$uri lộ trường: ".implode(', ', $leaked));
+    }
+
+    /** @return array<string, array{0: string, 1: list<string>}> */
+    public static function inventoryLeakCases(): array
+    {
+        return [
+            // UUID ngẫu nhiên từng làm CI lỗi: chứa "4242" nhưng không phải rò rỉ.
+            'uuid containing a marker' => ['{"id":"de9065b2-fc58-4242-9316-0c3f5a7b1d2e"}', []],
+            'uuid in upper case' => ['{"id":"DE9065B2-FC58-4242-9173-0C3F5A7B1D2E"}', []],
+            'marker before a full stop in text' => ['{"description":"Đã bán 9173."}', ['9173']],
+            'marker as a decimal string' => ['{"threshold":"4242.00"}', ['4242']],
+            'marker as a number under a forbidden key' => ['{"lowStockThreshold":4242,"soldQuantity":9173}', ['9173', '4242']],
+            'marker next to a uuid' => ['{"note":"de9065b2-fc58-4242-9316-0c3f5a7b1d2e 9173"}', ['9173']],
+        ];
+    }
+
+    /** @param list<string> $expected */
+    #[DataProvider('inventoryLeakCases')]
+    public function test_inventory_leak_check_ignores_only_full_uuids(string $json, array $expected): void
+    {
+        $this->assertSame($expected, self::inventoryLeaks($json));
     }
 
     public function test_available_stock_is_the_only_inventory_figure_exposed(): void
@@ -103,6 +120,20 @@ class PublicApiSensitiveDataTest extends TestCase
 
         $this->assertSame(33, $item['availableStock']);
         $this->assertSame(['id', 'name', 'slug'], array_keys($item['shop']));
+    }
+
+    /**
+     * Dấu tồn kho (sold_quantity, low_stock_threshold) xuất hiện trong JSON, ở bất kỳ dạng nào: số, chuỗi,
+     * số thập phân hay giữa văn bản. Chỉ bỏ các chuỗi khớp trọn một UUID trước khi tìm, vì UUID ngẫu nhiên
+     * có thể tình cờ chứa dấu (vd. de9065b2-fc58-4242-...) làm test lỗi chập chờn.
+     *
+     * @return list<string>
+     */
+    private static function inventoryLeaks(string $json): array
+    {
+        $rest = (string) preg_replace('/(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])/i', '<uuid>', $json);
+
+        return array_values(array_filter(self::INVENTORY_SECRETS, fn (string $secret) => str_contains($rest, $secret)));
     }
 
     /**
