@@ -23,7 +23,7 @@ class WishlistController extends Controller
     public function index(ListWishlistRequest $request, #[CurrentUser] User $user): JsonResponse
     {
         return ApiResponse::success('Lấy danh sách yêu thích thành công.',
-            $this->wishlist->page($user, $request->page(), $request->perPage()));
+            $this->wishlist->page($user, $request->filters(), $request->page(), $request->perPage()));
     }
 
     /** PUT idempotent: 201 khi vừa thêm, 200 khi sản phẩm đã có sẵn trong danh sách. */
@@ -42,6 +42,14 @@ class WishlistController extends Controller
     public function destroy(#[CurrentUser] User $user, string $product): Response
     {
         $this->wishlist->remove($user, $product);
+
+        return response()->noContent();
+    }
+
+    /** DELETE /api/customer/wishlist: xóa toàn bộ danh sách, idempotent: luôn 204. */
+    public function clear(#[CurrentUser] User $user): Response
+    {
+        $this->wishlist->clear($user);
 
         return response()->noContent();
     }
