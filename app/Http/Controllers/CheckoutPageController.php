@@ -9,6 +9,7 @@ use App\Services\Checkout\Checkout;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -21,11 +22,16 @@ use Inertia\Response;
  */
 class CheckoutPageController extends Controller
 {
-    /** Khóa session giữ các lựa chọn thanh toán: mỗi lần bấm "Mua hàng" một mã riêng, nên mỗi tab giữ lựa chọn của mình. */
-    private const SELECTIONS = 'checkout.selections';
+    /**
+     * Khóa cache giữ các lựa chọn thanh toán của một tài khoản: mỗi lần bấm "Mua hàng" một mã riêng, nên mỗi tab giữ lựa chọn
+     * của mình. Không để trong session: Laravel ghi lại cả session cuối mỗi request, nên hai request chạy cùng lúc sẽ ghi đè nhau.
+     */
+    public const SELECTIONS = 'checkout-selections:';
 
-    /** Chỉ giữ bấy nhiêu lựa chọn gần nhất để session không phình (mỗi lựa chọn tối đa 200 dòng). */
-    private const MAX_SELECTIONS = 10;
+    /** Chỉ giữ bấy nhiêu lựa chọn gần nhất (mỗi lựa chọn tối đa 200 dòng), trong ngần ấy giờ. */
+    public const MAX_SELECTIONS = 10;
+
+    private const SELECTION_HOURS = 24;
 
     public function __construct(private readonly Checkout $checkout) {}
 
@@ -33,25 +39,32 @@ class CheckoutPageController extends Controller
      * Trang giỏ gửi các dòng đã chọn (tối đa 200) bằng POST rồi mở trang thanh toán.
      * Không đưa danh sách lên URL: 200 mã dòng dài gần 10.000 ký tự, vượt giới hạn URL mặc định của Apache/nginx (8 KB).
      */
-    public function select(CheckoutRequest $request): RedirectResponse
+    public function select(CheckoutRequest $request, #[CurrentUser] User $user): RedirectResponse
     {
         $token = Str::random(20);
-        $selections = $request->session()->get(self::SELECTIONS);
-        $selections = is_array($selections) ? $selections : [];
-        $selections[$token] = ['items' => $request->itemIds(), 'coupons' => $request->validated('coupons', [])];
-        $request->session()->put(self::SELECTIONS, array_slice($selections, -self::MAX_SELECTIONS, null, true));
+        $key = self::SELECTIONS.$user->id;
+        $selection = ['items' => $request->itemIds(), 'coupons' => $request->validated('coupons', [])];
+
+        // Đọc, thêm rồi ghi lại danh sách dưới khóa của tài khoản: hai lượt mở thanh toán cùng lúc chạy lần lượt,
+        // lượt sau đọc được lựa chọn lượt trước vừa ghi nên không lượt nào bị mất.
+        Cache::lock($key.':lock', 10)->block(5, function () use ($key, $token, $selection): void {
+            $selections = Cache::get($key);
+            $selections = is_array($selections) ? $selections : [];
+            $selections[$token] = $selection;
+            Cache::put($key, array_slice($selections, -self::MAX_SELECTIONS, null, true), now()->addHours(self::SELECTION_HOURS));
+        });
 
         return to_route('checkout', ['selection' => $token]);
     }
 
     /**
-     * /checkout?selection=...: xem lại các dòng đã chọn ở trang giỏ hàng. Lựa chọn nằm trong session theo mã trên URL:
+     * /checkout?selection=...: xem lại các dòng đã chọn ở trang giỏ hàng. Lựa chọn lưu theo tài khoản và mã trên URL:
      * tải lại trang vẫn giữ, và mở thanh toán ở tab khác không ghi đè lựa chọn của tab này.
      */
     public function show(Request $request, #[CurrentUser] User $user): Response
     {
         $token = $request->query('selection');
-        $selections = $request->session()->get(self::SELECTIONS);
+        $selections = Cache::get(self::SELECTIONS.$user->id);
         $selection = is_string($token) && is_array($selections) && is_array($selections[$token] ?? null) ? $selections[$token] : [];
         $input = Validator::make($selection, (new CheckoutRequest)->rules());
         $preview = null;

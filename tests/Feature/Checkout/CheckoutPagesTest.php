@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Checkout;
 
+use App\Http\Controllers\CheckoutPageController;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -45,12 +47,18 @@ class CheckoutPagesTest extends TestCase
         return $location;
     }
 
+    /** @return array<string, array{items: list<string>}> các lựa chọn đang giữ của người mua */
+    private function selections(): array
+    {
+        return (array) Cache::get(CheckoutPageController::SELECTIONS.$this->buyer->id);
+    }
+
     public function test_checkout_shows_the_preview_and_the_buyers_addresses(): void
     {
         $this->actingAs($this->buyer);
         $url = $this->select([$this->item]);
 
-        // Lựa chọn nằm trong session: tải lại trang thanh toán vẫn thấy đúng các dòng đã chọn.
+        // Lựa chọn được lưu lại: tải lại trang thanh toán vẫn thấy đúng các dòng đã chọn.
         foreach ([1, 2] as $visit) {
             $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
                 ->component('storefront/checkout')
@@ -92,18 +100,37 @@ class CheckoutPagesTest extends TestCase
             ->where('preview.total', '80000.00')->where('preview.shops.0.shop.name', 'Shop Vải'));
     }
 
+    public function test_a_request_saving_an_older_session_does_not_lose_the_selection(): void
+    {
+        $this->actingAs($this->buyer);
+        $url = $this->select([$this->item]);
+
+        // Request khác chạy cùng lúc đã đọc session trước khi có lựa chọn, rồi ghi lại bản cũ đó lúc kết thúc.
+        $this->app['session.store']->flush();
+
+        $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where('error', null)->where('preview.total', '250000.00'));
+    }
+
+    public function test_another_account_cannot_open_the_selection(): void
+    {
+        $url = $this->actingAs($this->buyer)->select([$this->item]);
+
+        $this->actingAs($this->customer())->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('preview', null)->where('error', 'Không có sản phẩm hợp lệ để đặt. Vui lòng chọn lại trong giỏ hàng.'));
+    }
+
     public function test_up_to_200_lines_can_be_sent_to_checkout_at_once(): void
     {
         $lines = fn (int $count) => array_map(fn () => (string) Str::uuid(), range(1, $count));
         $this->actingAs($this->buyer);
 
         $this->select($lines(200));
-        $this->assertCount(200, collect(session('checkout.selections'))->last()['items']);
+        $this->assertCount(200, collect($this->selections())->last()['items']);
 
         $this->from('/cart')->post('/checkout', ['items' => $lines(201)])->assertRedirect('/cart')
             ->assertSessionHasErrors(['items' => 'Mỗi đơn chỉ đặt tối đa 200 dòng sản phẩm.']);
         // Yêu cầu sai không tạo lựa chọn mới và không đụng lựa chọn cũ.
-        $this->assertCount(1, session('checkout.selections'));
+        $this->assertCount(1, $this->selections());
     }
 
     public function test_only_the_latest_10_selections_are_kept(): void
@@ -111,7 +138,7 @@ class CheckoutPagesTest extends TestCase
         $this->actingAs($this->buyer);
         $urls = array_map(fn () => $this->select([$this->item]), range(1, 11));
 
-        $this->assertCount(10, session('checkout.selections'));
+        $this->assertCount(CheckoutPageController::MAX_SELECTIONS, $this->selections());
         $this->get($urls[0])->assertOk()->assertInertia(fn (Assert $page) => $page->where('preview', null));
         $this->get($urls[10])->assertOk()->assertInertia(fn (Assert $page) => $page->where('preview.total', '250000.00'));
     }
