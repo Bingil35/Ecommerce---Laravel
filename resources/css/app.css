@@ -156,3 +156,16 @@
         @apply bg-background text-foreground antialiased;
     }
 }
+
+/* Nút tim yêu thích (SCRUM-88): nảy nhẹ khi bật; tắt khi prefers-reduced-motion (motion-reduce:animate-none). */
+@keyframes wishlist-pop {
+    0% {
+        transform: scale(1);
+    }
+    50% {
+        transform: scale(1.25);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
