@@ -31,7 +31,8 @@ class RecentlyViewedProducts
 
     /**
      * Ghi nhận user vừa xem sản phẩm. Chống trùng bằng unique (user_id, product_id) + upsert:
-     * dòng đã có chỉ được cập nhật viewed_at. Upsert và cắt bớt nằm trong cùng transaction.
+     * dòng đã có chỉ được cập nhật viewed_at và view_seq. Upsert và cắt bớt nằm trong cùng transaction,
+     * sau khi khóa tài khoản, nên các lần ghi của cùng một user chạy lần lượt và lịch sử không vượt MAX_ITEMS.
      */
     public function record(User $user, string $productId): void
     {
@@ -39,22 +40,29 @@ class RecentlyViewedProducts
         abort_unless($this->catalog->visible($productId), 404, 'Không tìm thấy sản phẩm.');
 
         DB::transaction(function () use ($user, $productId): void {
+            $this->lockOwner($user);
             RecentlyViewedProduct::query()->upsert([[
                 'id' => (string) Str::uuid7(),
                 'user_id' => $user->id,
                 'product_id' => $productId,
                 // Ghi tới mili giây: query builder tự định dạng Carbon về giây sẽ làm lẫn thứ tự.
                 'viewed_at' => now()->format('Y-m-d H:i:s.v'),
+                'view_seq' => 0,
             ]], ['user_id', 'product_id'], ['viewed_at']);
+
+            // Số thứ tự lượt xem tăng dần theo user, phân định các lượt xem trùng mili giây (id không đổi
+            // khi xem lại nên không dùng được). Đọc max sau khi đã khóa/ghi nên không có hai lượt cùng số.
+            $sequence = (int) $this->ownRows($user)->max('view_seq') + 1;
+            $this->ownRows($user)->where('product_id', $productId)->update(['view_seq' => $sequence]);
 
             // MySQL không cho LIMIT trong subquery IN, nên lấy id thừa trước rồi mới xóa.
             // Mỗi lần ghi chỉ thêm tối đa một dòng, nên số dòng thừa luôn rất nhỏ.
-            $stale = $this->ownRows($user)->orderByDesc('viewed_at')->orderByDesc('id')
+            $stale = $this->latestFirst($this->ownRows($user))
                 ->offset(self::MAX_ITEMS)->limit(1000)->pluck('id');
             if ($stale->isNotEmpty()) {
                 $this->ownRows($user)->whereIn('id', $stale)->delete();
             }
-        });
+        }, 3);
     }
 
     /**
@@ -65,9 +73,8 @@ class RecentlyViewedProducts
      */
     public function list(User $user, int $limit): array
     {
-        $rows = $this->ownRows($user)
-            ->whereIn('product_id', $this->catalog->listed()->select('products.id'))
-            ->orderByDesc('viewed_at')->orderByDesc('id')
+        $rows = $this->latestFirst($this->ownRows($user)
+            ->whereIn('product_id', $this->catalog->listed()->select('products.id')))
             ->limit($limit)->get(['product_id', 'viewed_at']);
 
         $ids = array_values($rows->pluck('product_id')->map(fn ($id) => (string) $id)->all());
@@ -100,6 +107,33 @@ class RecentlyViewedProducts
     public function clear(User $user): void
     {
         $this->ownRows($user)->delete();
+    }
+
+    /**
+     * Khóa dòng user để các lần ghi lịch sử của cùng tài khoản chạy lần lượt: nếu không, hai request
+     * ghi hai sản phẩm khác nhau khi đã đủ MAX_ITEMS có thể cùng chọn một mục cũ để xóa và còn dư một mục.
+     *
+     * SQLite bỏ qua lockForUpdate và vốn chỉ cho một transaction ghi tại một thời điểm: câu upsert ngay
+     * sau đây đã lấy khóa ghi cho cả database. Đọc trước ở transaction DEFERRED còn khiến hai request
+     * cùng giữ khóa đọc rồi tranh nhau nâng lên khóa ghi ("database is locked"), nên bỏ qua với SQLite.
+     */
+    private function lockOwner(User $user): void
+    {
+        if (DB::connection()->getDriverName() === 'sqlite') {
+            return;
+        }
+        User::query()->whereKey($user->getKey())->lockForUpdate()->first();
+    }
+
+    /**
+     * Xem gần nhất trước; lượt xem trùng viewed_at phân định bằng view_seq (lượt xem sau có số lớn hơn).
+     *
+     * @param  Builder<RecentlyViewedProduct>  $query
+     * @return Builder<RecentlyViewedProduct>
+     */
+    private function latestFirst(Builder $query): Builder
+    {
+        return $query->orderByDesc('viewed_at')->orderByDesc('view_seq');
     }
 
     /** @return Builder<RecentlyViewedProduct> */
