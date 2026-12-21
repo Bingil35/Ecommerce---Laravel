@@ -67,5 +67,6 @@ require __DIR__.'/settings.php';
 require __DIR__.'/customer-shop-follows.php';
 require __DIR__.'/shop-vouchers.php';
 require __DIR__.'/admin-management.php';
+require __DIR__.'/customer-recently-viewed.php';
 require __DIR__.'/customer-addresses.php';
 require __DIR__.'/customer-cart.php';
