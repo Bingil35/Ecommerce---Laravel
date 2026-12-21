@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowUpRight,
+    Bell,
     LoaderCircle,
     MessageSquareText,
     Store,
@@ -18,7 +19,12 @@ import { cn } from '@/lib/utils';
 import { reply as replyApi } from '@/routes/api/shop-owner/reviews';
 import { show as productPage } from '@/routes/products';
 import { index } from '@/routes/shop-owner/reviews';
-import type { ShopReview, ShopReviewFilter, ShopReviewPage } from '@/types';
+import type {
+    ReviewNotification,
+    ShopReview,
+    ShopReviewFilter,
+    ShopReviewPage,
+} from '@/types';
 
 /** Khớp StoreReviewRequest::CONTENT_MAX. */
 const CONTENT_MAX = 1000;
@@ -36,10 +42,12 @@ export default function ShopReviews({
     shopName,
     reviews,
     filters,
+    updates,
 }: {
     shopName: string;
     reviews: ShopReviewPage;
     filters: Filters;
+    updates: ReviewNotification[];
 }) {
     const [loading, setLoading] = useState(false);
 
@@ -103,6 +111,38 @@ export default function ShopReviews({
                     </span>
                 </Stat>
             </section>
+
+            {updates.length > 0 && (
+                <section
+                    aria-label="Thông báo đánh giá mới"
+                    className="rounded-xl border bg-card px-4 py-3 shadow-sm sm:px-6"
+                >
+                    <h2 className="flex items-center gap-2 font-semibold">
+                        <Bell
+                            className="size-4 text-amber-600"
+                            aria-hidden="true"
+                        />
+                        Đánh giá mới
+                    </h2>
+                    <ul className="mt-2 divide-y">
+                        {updates.map((update) => (
+                            <li key={update.id} className="py-2 text-sm">
+                                <span className="flex flex-wrap items-baseline justify-between gap-x-4">
+                                    <span className="font-medium">
+                                        {update.title}
+                                    </span>
+                                    <span className="text-xs text-muted-foreground">
+                                        {formatDateTime(update.createdAt)}
+                                    </span>
+                                </span>
+                                <span className="text-muted-foreground">
+                                    {update.content}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            )}
 
             <section
                 aria-label="Danh sách đánh giá"

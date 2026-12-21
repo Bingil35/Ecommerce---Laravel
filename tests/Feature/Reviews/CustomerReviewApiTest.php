@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Reviews\Concerns\BuildsReviews;
 use Tests\TestCase;
@@ -81,6 +82,53 @@ class CustomerReviewApiTest extends TestCase
         $notice = DB::table('notifications')->where('user_id', $this->owner->id)->where('reference_id', $review)->sole();
         $this->assertSame(['REVIEW', 'Đánh giá mới 4 sao cho Ly gốm', 'Ly đẹp, giao nhanh.'], [$notice->reference_type, $notice->title, $notice->content]);
         $this->assertSame(2, DB::table('notifications')->where('user_id', $this->owner->id)->where('reference_type', 'REVIEW')->count());
+    }
+
+    public function test_the_owner_sees_new_reviews_and_the_buyer_sees_the_reply(): void
+    {
+        $this->withoutVite();
+        $review = $this->write($this->buyer, ['rating' => 4, 'content' => 'Ly đẹp.'])->assertCreated()->json('data.id');
+
+        // Chủ shop: hộp "Đánh giá mới" ở trang đánh giá của shop.
+        $this->actingAs($this->owner)->get('/shop-owner/reviews')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('updates', 1)
+            ->where('updates.0.title', 'Đánh giá mới 4 sao cho Ly gốm')
+            ->where('updates.0.content', 'Ly đẹp.')
+            ->where('updates.0.product', ['name' => 'Ly gốm', 'slug' => 'ly-gom']));
+
+        // Khách: hộp "Phản hồi đánh giá" ở trang Đơn hàng của tôi, dẫn tới sản phẩm.
+        $this->postJson("/api/shop-owner/reviews/$review/reply", ['content' => 'Cảm ơn bạn!'])->assertOk();
+        $this->actingAs($this->buyer)->get('/account/orders')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('reviewUpdates', 1)
+            ->where('reviewUpdates.0.title', 'Shop Gốm đã trả lời đánh giá của bạn')
+            ->where('reviewUpdates.0.content', 'Sản phẩm Ly gốm: Cảm ơn bạn!')
+            ->where('reviewUpdates.0.product.slug', 'ly-gom'));
+
+        // Người khác không thấy; sản phẩm ngừng bán thì vẫn báo nhưng không dẫn link.
+        $this->actingAs($this->buyer('Lê C'))->get('/account/orders')->assertInertia(fn (Assert $page) => $page->has('reviewUpdates', 0));
+        DB::table('products')->where('id', $this->productOf($this->variant))->update(['status' => 'INACTIVE']);
+        $this->actingAs($this->buyer)->get('/account/orders')->assertInertia(fn (Assert $page) => $page
+            ->where('reviewUpdates.0.product', ['name' => 'Ly gốm', 'slug' => null]));
+    }
+
+    public function test_the_product_and_shop_are_locked_before_anything_else_is_read(): void
+    {
+        $queries = [];
+        DB::listen(function ($query) use (&$queries): void {
+            $queries[] = $query->sql;
+        });
+
+        $this->write($this->buyer)->assertCreated();
+
+        // Hai đánh giá cùng shop phải chạy lần lượt và thấy dữ liệu của nhau: khóa sản phẩm, rồi shop, trước khi đọc đơn hàng.
+        $index = fn (string $pattern) => collect($queries)->search(fn (string $sql) => preg_match($pattern, $sql) === 1);
+        $product = $index('/^select "p"\."id", "p"\."shop_id" from "product_variants" as "v"/');
+        $shop = $index('/^select "id" from "shops" where "id" = \?/');
+        $line = $index('/from "orderdetails" as "d"/');
+        $this->assertIsInt($product);
+        $this->assertIsInt($shop);
+        $this->assertIsInt($line);
+        $this->assertTrue($product < $shop && $shop < $line, implode("\n", $queries));
     }
 
     public function test_a_star_only_review_is_allowed(): void

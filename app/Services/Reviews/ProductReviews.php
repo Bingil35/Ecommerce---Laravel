@@ -92,6 +92,7 @@ class ProductReviews
         $reviewId = DB::transaction(function () use ($user, $suborderId, $variantId, $rating, $content): string {
             // Khóa tài khoản: hai lần bấm gửi chạy lần lượt, lần sau thấy đánh giá đã có.
             User::query()->whereKey($user->getKey())->lockForUpdate()->first();
+            $this->lockRatingTargets($variantId);
 
             $line = DB::table('orderdetails as d')
                 ->join('suborders as s', 's.id', '=', 'd.suborder_id')
@@ -222,6 +223,39 @@ class ProductReviews
         return $this->shopItem($this->shopReviews($shop)->where('r.id', $reviewId)->sole());
     }
 
+    /**
+     * Thông báo đánh giá gần nhất của một người: khách thấy shop đã trả lời đánh giá của mình, chủ shop (truyền $shop) thấy
+     * đánh giá mới của shop. Cùng bảng notifications nên trung tâm thông báo (SCRUM-102) cũng đọc được các dòng này.
+     *
+     * @return list<array{id: string, title: string, content: string, createdAt: string|null, product: array{name: string, slug: string|null}}>
+     */
+    public function recentNotifications(User $user, ?Shop $shop = null, int $limit = 5): array
+    {
+        $rows = DB::table('notifications as n')->join('productreviews as r', 'r.id', '=', 'n.reference_id')
+            ->join('products as p', 'p.id', '=', 'r.product_id')
+            ->leftJoin('notification_sequences as seq', 'seq.notification_id', '=', 'n.id')
+            ->where('n.reference_type', self::NOTIFICATION_TYPE)->where('n.user_id', $user->id)
+            ->when($shop === null,
+                fn (Builder $q) => $q->where('r.user_id', $user->id),
+                fn (Builder $q) => $q->where('p.shop_id', $shop?->id))
+            ->orderByDesc('n.created_at')->orderByRaw('COALESCE(seq.id, 0) DESC')->orderByDesc('n.id')->limit($limit)
+            ->get(['n.id', 'n.title', 'n.content', 'n.created_at', 'p.id as product_id', 'p.name as product_name', 'p.slug']);
+        $listed = $this->catalog->listed()->whereIn('products.id', $rows->pluck('product_id'))->pluck('products.id')
+            ->map(fn (mixed $id) => (string) $id)->all();
+
+        return array_values($rows->map(fn (stdClass $row) => [
+            'id' => (string) $row->id,
+            'title' => (string) $row->title,
+            'content' => (string) $row->content,
+            'createdAt' => $this->time($row->created_at),
+            // Chỉ dẫn tới trang sản phẩm khi sản phẩm còn hiện trên storefront.
+            'product' => [
+                'name' => (string) $row->product_name,
+                'slug' => in_array((string) $row->product_id, $listed, true) ? (string) $row->slug : null,
+            ],
+        ])->all());
+    }
+
     /** Che tên người đánh giá: "Nguyễn Văn An" → "N***n". */
     public static function maskName(?string $name): string
     {
@@ -311,6 +345,21 @@ class ProductReviews
         $likes = DB::table('productreviewlikes')->where('review_id', $reviewId);
 
         return ['liked' => (clone $likes)->where('user_id', $user->id)->exists(), 'likes' => $likes->count()];
+    }
+
+    /**
+     * Khóa sản phẩm rồi shop của biến thể, trước mọi câu đọc thường trong giao dịch tạo đánh giá.
+     *
+     * Đánh giá cho cùng một shop vì thế chạy lần lượt. Câu đọc thường đầu tiên (MySQL chụp dữ liệu của giao dịch từ đó) chỉ
+     * chạy sau khi giao dịch trước đã commit, nên điểm trung bình tính lại luôn thấy đủ các đánh giá, kể cả đánh giá vừa ghi.
+     */
+    private function lockRatingTargets(string $variantId): void
+    {
+        $product = DB::table('product_variants as v')->join('products as p', 'p.id', '=', 'v.product_id')
+            ->where('v.id', $variantId)->lockForUpdate()->first(['p.id', 'p.shop_id']);
+        if ($product !== null && $product->shop_id !== null) {
+            DB::table('shops')->where('id', $product->shop_id)->lockForUpdate()->first(['id']);
+        }
     }
 
     /** Tính lại điểm trung bình và số lượt đánh giá đã lưu sẵn ở sản phẩm và shop. */

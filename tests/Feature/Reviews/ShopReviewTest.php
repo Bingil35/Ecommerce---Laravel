@@ -95,6 +95,19 @@ class ShopReviewTest extends TestCase
         $this->getJson('/api/public/products/ly-gom/reviews')->assertJsonPath('data.items.0.reply.content', 'Shop xin lỗi, sẽ đổi hàng cho bạn.');
     }
 
+    public function test_a_page_past_the_end_goes_back_to_the_last_page(): void
+    {
+        // Trả lời mục cuối của trang cuối ở bộ lọc "Chưa trả lời": tải lại trang đó thì về trang hợp lệ cuối cùng, giữ bộ lọc.
+        $this->actingAs($this->owner)->get('/shop-owner/reviews?filter=unreplied&rating=5&page=2')
+            ->assertRedirect('/shop-owner/reviews?filter=unreplied&rating=5');
+        $this->reply($this->high)->assertOk();
+        $this->get('/shop-owner/reviews?filter=unreplied&rating=5')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('reviews.items', 0)->where('reviews.pagination.lastPage', 1));
+
+        // API trả trang rỗng như cũ để ứng dụng khác tự xử lý.
+        $this->getJson('/api/shop-owner/reviews?page=3')->assertOk()->assertJsonPath('data.items', [])->assertJsonPath('data.pagination.page', 3);
+    }
+
     public function test_other_shops_reviews_invalid_replies_and_other_accounts_are_refused(): void
     {
         $this->reply($this->foreign)->assertNotFound()->assertJsonPath('message', 'Không tìm thấy đánh giá của shop.');

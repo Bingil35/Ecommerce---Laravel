@@ -50,3 +50,12 @@ export type ShopReviewPage = {
 };
 
 export type ReviewLikeState = { liked: boolean; likes: number };
+
+/** Thông báo đánh giá: khách thấy shop đã trả lời, chủ shop thấy đánh giá mới. Không có slug khi sản phẩm không còn hiện. */
+export type ReviewNotification = {
+    id: string;
+    title: string;
+    content: string;
+    createdAt: string | null;
+    product: { name: string; slug: string | null };
+};

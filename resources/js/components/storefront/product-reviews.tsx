@@ -125,19 +125,27 @@ export function ProductReviews({ slug }: { slug: string }) {
                 Đánh giá sản phẩm
             </h2>
 
-            {result.error && !data ? (
-                <div className="flex flex-wrap items-center gap-3 text-sm text-rose-600">
-                    {result.error.message}
+            {/* Lỗi luôn hiện kèm nút thử lại, kể cả khi vẫn giữ danh sách của lựa chọn trước để trang không nhảy. */}
+            {result.error && (
+                <div
+                    role="alert"
+                    className="flex flex-wrap items-center gap-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600"
+                >
+                    {data
+                        ? `Không tải được đánh giá theo lựa chọn này, đang hiện kết quả trước đó. ${result.error.message}`
+                        : result.error.message}
                     <button
                         type="button"
                         onClick={result.retry}
-                        className="rounded-full border border-kala-blue px-3 py-1 text-kala-blue hover:bg-kala-panel"
+                        className="rounded-full border border-kala-blue bg-white px-3 py-1 text-kala-blue hover:bg-kala-panel"
                     >
                         Thử lại
                     </button>
                 </div>
-            ) : !data ? (
-                <ReviewsSkeleton />
+            )}
+
+            {!data ? (
+                !result.error && <ReviewsSkeleton />
             ) : (
                 <>
                     <Summary
