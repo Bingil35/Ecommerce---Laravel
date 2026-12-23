@@ -2,7 +2,7 @@
 
 Tài liệu ghi lại cách cài đặt, cấu hình, các quy tắc nghiệp vụ đang chạy và những phần còn để ở backlog sau 4 tuần làm dự án.
 
-Trạng thái: 20/12/2026. Chi tiết sản phẩm (PR #18) và giỏ hàng (PR #19) đã vào `main`. Checkout, đơn hàng của khách và xử lý đơn tại shop nằm trong PR #20; đánh giá sản phẩm trong PR #24. Hai PR này chưa merge.
+Trạng thái: 23/12/2026. Chi tiết sản phẩm (PR #18) và giỏ hàng (PR #19) đã vào `main`. Checkout, đơn hàng của khách và xử lý đơn tại shop nằm trong PR #20; đánh giá sản phẩm trong PR #24. Hai PR này chưa merge.
 
 ## 1. Yêu cầu hệ thống
 
@@ -99,7 +99,7 @@ Các phần này là **tùy chọn** và chưa có trong mã nguồn (epic SCRUM
 - Shop chưa hủy hay từ chối được đơn; khách cũng chưa yêu cầu trả hàng hoặc hoàn tiền.
 - Chưa có chuông và trung tâm thông báo chung (SCRUM-102 đang làm). Thông báo vẫn ghi vào bảng `notifications`; khách xem cập nhật đơn hàng và phản hồi đánh giá ở "Đơn hàng của tôi", chủ shop xem đánh giá mới ở trang "Đánh giá sản phẩm".
 - Đánh giá chưa sửa/xóa được, chưa đính kèm ảnh, admin chưa ẩn được đánh giá vi phạm. Sản phẩm ngừng bán thì mục đánh giá ẩn theo sản phẩm; biến thể đã bị xóa thì không đánh giá được nữa.
-- Chưa có yêu thích và shop theo dõi (SCRUM-86 đang làm), dashboard shop và admin (SCRUM-134 đang làm, SCRUM-150), voucher toàn sàn (SCRUM-146), hộp thư khách hàng tại shop (SCRUM-130).
+- Yêu thích, đã xem gần đây và theo dõi shop mới có API trên `main`, chưa có giao diện (SCRUM-86, PR #30 đang mở cho trang yêu thích). Chưa có dashboard shop và admin (SCRUM-134 đang làm, SCRUM-150), voucher toàn sàn (SCRUM-146), hộp thư khách hàng tại shop (SCRUM-130).
 - Voucher đã chọn ở giỏ chỉ là tính thử, mất khi tải lại trang; trang thanh toán tính lại.
 - Gợi ý tỉnh/xã trong hồ sơ shop lấy từ dịch vụ ngoài (tinhthanhpho.com); dịch vụ lỗi thì người dùng vẫn tự gõ được.
 - Tìm kiếm trên SQLite không phân biệt hoa thường với chữ có dấu (ví dụ "áo" không khớp "Áo"); MySQL không bị.
@@ -107,24 +107,24 @@ Các phần này là **tùy chọn** và chưa có trong mã nguồn (epic SCRUM
 
 ## 9. Backlog sau 4 tuần
 
-Theo Jira ngày 20/12/2026.
+Theo Jira ngày 23/12/2026.
 
-| Nhóm             | Story                                                                                          | Người phụ trách | Trạng thái                             |
-| ---------------- | ---------------------------------------------------------------------------------------------- | --------------- | -------------------------------------- |
-| Chờ merge        | SCRUM-90 Giỏ hàng, voucher và checkout COD                                                     | Quân            | In Review (giỏ hàng đã merge, còn #20) |
-|                  | SCRUM-94 Theo dõi và xử lý vòng đời đơn hàng                                                   | Quân            | In Review (trong #20)                  |
-|                  | SCRUM-126 Xử lý đơn hàng tại shop                                                              | Bình            | Done (trong #20)                       |
-|                  | SCRUM-98 Đánh giá, thích và phản hồi sản phẩm                                                  | Quân            | Chờ review (PR #24)                    |
-| Lõi còn đang làm | SCRUM-86 Yêu thích, đã xem, shop theo dõi                                                      | Việt            | In Progress                            |
-|                  | SCRUM-102 Trung tâm thông báo của khách hàng                                                   | Việt            | In Progress                            |
-|                  | SCRUM-134 Dashboard chủ shop                                                                   | Bình            | In Progress                            |
-|                  | SCRUM-130 Quản lý đánh giá và hộp thư khách hàng tại shop                                      | Huy             | To Do                                  |
-|                  | SCRUM-146 Voucher toàn sàn                                                                     | Huy             | To Do                                  |
-|                  | SCRUM-150 Dashboard quản trị                                                                   | Việt            | To Do                                  |
-|                  | SCRUM-16 Kiểm thử tích hợp, ổn định và chuẩn bị demo (SCRUM-46, 47, 48)                        | Quân            | Đang làm (47, 48 trong nhánh demo)     |
-| Tùy chọn         | SCRUM-5 Hạng thành viên và Kala Xu                                                             | Tùng            | To Do                                  |
-|                  | SCRUM-6 Đăng nhập Google (đã gộp vào lõi)                                                      |                 | To Do                                  |
-|                  | SCRUM-7 Flash Sale                                                                             |                 | To Do                                  |
-|                  | SCRUM-8 Thanh toán online và giao nhận (đã gộp vào lõi)                                        |                 | To Do                                  |
-|                  | SCRUM-9 CMS và SEO storefront (ngoài lõi)                                                      |                 | To Do                                  |
-|                  | Combo sản phẩm, gợi ý cá nhân hóa, thông báo realtime, nhật ký kiểm toán admin, Playwright E2E |                 | To Do                                  |
+| Nhóm             | Story                                                                                          | Người phụ trách | Trạng thái                              |
+| ---------------- | ---------------------------------------------------------------------------------------------- | --------------- | --------------------------------------- |
+| Chờ merge        | SCRUM-90 Giỏ hàng, voucher và checkout COD                                                     | Quân            | In Review (giỏ hàng đã merge, còn #20)  |
+|                  | SCRUM-94 Theo dõi và xử lý vòng đời đơn hàng                                                   | Quân            | In Review (trong #20)                   |
+|                  | SCRUM-126 Xử lý đơn hàng tại shop                                                              | Bình            | Done (trong #20)                        |
+|                  | SCRUM-98 Đánh giá, thích và phản hồi sản phẩm                                                  | Quân            | Chờ review (PR #24)                     |
+| Lõi còn đang làm | SCRUM-86 Yêu thích, đã xem, shop theo dõi                                                      | Việt            | In Review (API đã merge, còn giao diện) |
+|                  | SCRUM-102 Trung tâm thông báo của khách hàng                                                   | Việt            | In Progress                             |
+|                  | SCRUM-134 Dashboard chủ shop                                                                   | Bình            | In Progress                             |
+|                  | SCRUM-130 Quản lý đánh giá và hộp thư khách hàng tại shop                                      | Huy             | To Do                                   |
+|                  | SCRUM-146 Voucher toàn sàn                                                                     | Huy             | To Do                                   |
+|                  | SCRUM-150 Dashboard quản trị                                                                   | Việt            | To Do                                   |
+|                  | SCRUM-16 Kiểm thử tích hợp, ổn định và chuẩn bị demo (SCRUM-46, 47, 48)                        | Quân            | Đang làm (47, 48 trong nhánh demo)      |
+| Tùy chọn         | SCRUM-5 Hạng thành viên và Kala Xu                                                             | Tùng            | To Do                                   |
+|                  | SCRUM-6 Đăng nhập Google (đã gộp vào lõi)                                                      |                 | To Do                                   |
+|                  | SCRUM-7 Flash Sale                                                                             |                 | To Do                                   |
+|                  | SCRUM-8 Thanh toán online và giao nhận (đã gộp vào lõi)                                        |                 | To Do                                   |
+|                  | SCRUM-9 CMS và SEO storefront (ngoài lõi)                                                      |                 | To Do                                   |
+|                  | Combo sản phẩm, gợi ý cá nhân hóa, thông báo realtime, nhật ký kiểm toán admin, Playwright E2E |                 | To Do                                   |

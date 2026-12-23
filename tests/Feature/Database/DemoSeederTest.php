@@ -2,12 +2,16 @@
 
 namespace Tests\Feature\Database;
 
+use App\Enums\OrderStatus;
 use App\Models\User;
 use Database\Seeders\DemoSeeder;
 use Database\Seeders\StorefrontDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -40,9 +44,10 @@ class DemoSeederTest extends TestCase
 
         $this->assertSame(['ACTIVE' => 2, 'PENDING' => 1], DB::table('shops')->pluck('status')->countBy()->sortKeys()->all());
         $this->assertSame(['Áo khoác gió hai lớp'], DB::table('products')->where('status', 'PENDING')->pluck('name')->all());
-        // Khách chính: đã giao (2 shop), đã hủy, đang giao, chờ xác nhận (2 shop); 4 khách đánh giá: mỗi người 2 phần đã giao.
-        $this->assertSame(['CANCELLED' => 1, 'DELIVERED' => 10, 'PENDING' => 2, 'SHIPPING' => 1],
-            DB::table('suborders')->pluck('status')->countBy()->sortKeys()->all());
+        // Khách chính: đã giao (2 shop), đã hủy, đang giao, đã xác nhận, chờ xác nhận (2 shop); 4 khách đánh giá: mỗi người 2 phần đã giao.
+        $statuses = DB::table('suborders')->pluck('status')->countBy()->sortKeys()->all();
+        $this->assertSame(['CANCELLED' => 1, 'CONFIRMED' => 1, 'DELIVERED' => 10, 'PENDING' => 2, 'SHIPPING' => 1], $statuses);
+        $this->assertEqualsCanonicalizing(array_column(OrderStatus::cases(), 'value'), array_keys($statuses));
         $this->assertSame(2, DB::table('cartdetails')->count());
         $this->assertSame(1, DB::table('ordercancellationaudits')->count());
         // Ảnh theo màu thật sự có file để trang sản phẩm hiển thị.
@@ -55,14 +60,14 @@ class DemoSeederTest extends TestCase
     {
         $this->seed(DemoSeeder::class);
 
-        // Mỗi phần đang giao hoặc đã giao đều do chính chủ shop xác nhận rồi bàn giao, như trên trang "Đơn hàng của shop".
+        // Mỗi phần đang giao hoặc đã giao (và phần dừng ở "Đã xác nhận") đều do chính chủ shop chuyển từng bước, như trên trang "Đơn hàng của shop".
         $steps = DB::table('orderstatushistories as h')->join('suborders as s', 's.id', '=', 'h.suborder_id')
             ->join('shops as sh', 'sh.id', '=', 's.shop_id')->whereIn('h.new_status', ['CONFIRMED', 'SHIPPING'])
             ->get(['h.new_status', 'h.changed_by', 'sh.owner_user_id']);
-        $this->assertSame(['CONFIRMED' => 11, 'SHIPPING' => 11], $steps->countBy('new_status')->sortKeys()->all());
+        $this->assertSame(['CONFIRMED' => 12, 'SHIPPING' => 11], $steps->countBy('new_status')->sortKeys()->all());
         $this->assertTrue($steps->every(fn (object $step) => (int) $step->changed_by === (int) $step->owner_user_id));
         // Khách nhận thông báo cho mỗi bước của shop.
-        $this->assertSame(22, DB::table('notifications')->where('reference_type', 'ORDER')
+        $this->assertSame(23, DB::table('notifications')->where('reference_type', 'ORDER')
             ->whereNotIn('user_id', DB::table('shops')->select('owner_user_id'))->count());
     }
 
@@ -121,14 +126,93 @@ class DemoSeederTest extends TestCase
     public function test_running_it_again_does_not_duplicate_anything(): void
     {
         $this->seed(DemoSeeder::class);
-        $count = fn () => array_map(fn (string $table) => DB::table($table)->count(),
-            ['users', 'shops', 'products', 'product_variants', 'coupons', 'orders', 'cartdetails', 'inventory_movements',
-                'orderstatushistories', 'productreviews', 'productreviewlikes', 'reviewreplies', 'notifications']);
-        $before = $count();
+        $before = $this->rowCounts();
 
         $this->seed(DemoSeeder::class);
 
-        $this->assertSame($before, $count());
+        $this->assertSame($before, $this->rowCounts());
+    }
+
+    /** Lỗi ở từng bước sau khi đơn đầu tiên đã tạo: giao hàng, đánh giá, lượt hữu ích, phản hồi, và đơn của khách chính. */
+    #[DataProvider('failingSteps')]
+    public function test_a_failure_after_orders_are_created_leaves_nothing_behind_and_a_rerun_completes(string $table, int $occurrence): void
+    {
+        $seen = 0;
+        DB::listen(function ($query) use (&$seen, $table, $occurrence): void {
+            if (preg_match('/^insert (or ignore )?into "'.$table.'"/', $query->sql) === 1 && ++$seen === $occurrence) {
+                throw new RuntimeException("Mất kết nối khi ghi $table");
+            }
+        });
+
+        try {
+            $this->seed(DemoSeeder::class);
+            $this->fail('Seeder phải báo lỗi.');
+        } catch (RuntimeException $e) {
+            $this->assertSame("Mất kết nối khi ghi $table", $e->getMessage());
+        }
+        // Không còn đơn dở dang, hàng đang giữ hay lượt voucher nào.
+        foreach (['orders', 'suborders', 'cartdetails', 'productreviews', 'productreviewlikes', 'reviewreplies', 'notifications'] as $empty) {
+            $this->assertSame(0, DB::table($empty)->count(), $empty);
+        }
+        $this->assertSame(0, (int) DB::table('inventories')->sum('reserved_quantity'));
+        $this->assertSame(0, (int) DB::table('coupons')->sum('used_count'));
+
+        // Chạy lại: đủ như lần seed không lỗi, và chạy thêm lần nữa không trùng.
+        $this->seed(DemoSeeder::class);
+        $complete = $this->rowCounts();
+        $this->assertSame(
+            ['orders' => 9, 'suborders' => 15, 'cartdetails' => 2, 'productreviews' => 16, 'productreviewlikes' => 7, 'reviewreplies' => 2],
+            array_intersect_key($complete, array_flip(['orders', 'suborders', 'cartdetails', 'productreviews', 'productreviewlikes', 'reviewreplies'])),
+        );
+        $this->seed(DemoSeeder::class);
+        $this->assertSame($complete, $this->rowCounts());
+    }
+
+    public static function failingSteps(): array
+    {
+        return [
+            // Mỗi đơn 2 shop ghi 2 dòng lịch sử lúc đặt; dòng thứ 3 là lúc shop xác nhận đơn đầu tiên.
+            'giao hàng' => ['orderstatushistories', 3],
+            'đánh giá' => ['productreviews', 2],
+            'lượt hữu ích' => ['productreviewlikes', 1],
+            'phản hồi' => ['reviewreplies', 2],
+            // 4 đơn đầu là của khách đánh giá, đơn thứ 6 là đơn thứ hai của khách chính.
+            'đơn của khách chính' => ['orders', 6],
+        ];
+    }
+
+    public function test_a_failed_image_write_stops_the_seeder_and_a_rerun_creates_the_images(): void
+    {
+        $disk = Mockery::mock(Storage::disk('local'));
+        $disk->shouldReceive('put')->andReturn(true, false);
+        Storage::set('local', $disk);
+
+        try {
+            $this->seed(DemoSeeder::class);
+            $this->fail('Seeder phải báo lỗi.');
+        } catch (RuntimeException $e) {
+            $this->assertStringStartsWith('Không ghi được ảnh demo products/', $e->getMessage());
+        }
+        // Sản phẩm bị hoàn tác cùng bản ghi ảnh, nên lần chạy sau tạo lại đủ.
+        $this->assertSame(0, DB::table('product_media')->count());
+        $this->assertFalse(DB::table('products')->where('slug', 'ao-thun-cotton-kala')->exists());
+
+        Storage::fake('local');
+        $this->seed(DemoSeeder::class);
+        $paths = DB::table('product_media')->pluck('path');
+        $this->assertCount(3, $paths);
+        foreach ($paths as $path) {
+            Storage::disk('local')->assertExists($path);
+        }
+    }
+
+    /** @return array<string, int> */
+    private function rowCounts(): array
+    {
+        $tables = ['users', 'shops', 'products', 'product_variants', 'product_media', 'coupons', 'orders', 'suborders', 'cartdetails',
+            'inventory_movements', 'orderstatushistories', 'productreviews', 'productreviewlikes', 'reviewreplies', 'notifications'];
+
+        return array_combine($tables, array_map(fn (string $table) => DB::table($table)->count(), $tables));
     }
 
     public function test_demo_accounts_can_sign_in_with_the_documented_password(): void

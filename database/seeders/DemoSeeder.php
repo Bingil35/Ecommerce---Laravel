@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /**
  * Dữ liệu demo đầy đủ cho buổi bảo vệ (SCRUM-47): tài khoản 3 vai trò, 2 shop đang bán, shop và sản phẩm chờ duyệt,
@@ -139,11 +140,14 @@ class DemoSeeder extends Seeder
             return [$customer, $kala, $cloth];
         });
 
-        // Tài khoản đã có đơn nghĩa là đã seed trước đó: không đặt thêm.
-        $this->reviewerActivity();
-        if (! $this->hasOrders($customer)) {
-            $this->customerActivity($customer, $kala, $cloth);
-        }
+        // Tài khoản đã có đơn nghĩa là đã seed trước đó: không đặt thêm. Vì vậy đơn, giao hàng, đánh giá, lượt hữu ích và
+        // phản hồi nằm chung một transaction: lỗi ở bước nào thì không còn đơn nào được lưu, chạy lại là tạo đủ từ đầu.
+        DB::transaction(function () use ($customer, $kala, $cloth): void {
+            $this->reviewerActivity();
+            if (! $this->hasOrders($customer)) {
+                $this->customerActivity($customer, $kala, $cloth);
+            }
+        });
     }
 
     /** @param list<string> $roles */
@@ -289,7 +293,11 @@ class DemoSeeder extends Seeder
     {
         [$r, $g, $b] = self::COLORS[$color] ?? [120, 120, 120];
         $path = "products/$product/demo-$sort.png";
-        Storage::disk('local')->put($path, self::png($r, $g, $b));
+        // put() trả false khi ghi thất bại. Báo lỗi để transaction hoàn tác cả sản phẩm; nếu không thì ảnh hỏng còn mãi,
+        // vì lần chạy sau thấy sản phẩm đã có nên bỏ qua.
+        if (! Storage::disk('local')->put($path, self::png($r, $g, $b))) {
+            throw new RuntimeException("Không ghi được ảnh demo $path. Kiểm tra quyền ghi và dung lượng của storage/app rồi chạy lại.");
+        }
         $id = (string) Str::uuid();
         DB::table('product_media')->insert([
             'id' => $id, 'product_id' => $product, 'path' => $path, 'media_type' => 'image',
@@ -383,7 +391,11 @@ class DemoSeeder extends Seeder
         $shipping = $this->place($customer, [['KHAN-LUA-TO-TAM-DO-DO', 1]], [$cloth->id => 'VAI20K'], 2);
         $this->ship($shipping, 1.8, 1);
 
-        // 4. Chờ xác nhận, 2 shop: khách hủy phần Kala Store, chủ Xưởng Vải xác nhận phần còn lại trong buổi demo.
+        // 4. Đã xác nhận: Kala Store đang chuẩn bị hàng, khách không tự hủy được nữa.
+        $confirmed = $this->place($customer, [['son-moi-matte-do', 1]], [], 1);
+        $this->shopSetsStatus($confirmed, OrderStatus::Confirmed, 0.8);
+
+        // 5. Chờ xác nhận, 2 shop: khách hủy phần Kala Store, chủ Xưởng Vải xác nhận phần còn lại trong buổi demo.
         $this->place($customer, [['serum-vitamin-c-30ml', 2], ['AO-THUN-COTTON-KALA-DEN-M', 1]], [], 0);
 
         // Giỏ hàng còn hàng để demo giỏ, voucher và checkout.
@@ -415,14 +427,19 @@ class DemoSeeder extends Seeder
     /** Từng shop trong đơn bấm "Xác nhận đơn" rồi "Bàn giao vận chuyển" (SCRUM-126). */
     private function ship(string $order, float $confirmedDaysAgo, float $shippedDaysAgo): void
     {
+        $this->shopSetsStatus($order, OrderStatus::Confirmed, $confirmedDaysAgo);
+        $this->shopSetsStatus($order, OrderStatus::Shipping, $shippedDaysAgo);
+    }
+
+    /** Từng shop trong đơn chuyển phần của mình sang trạng thái kế tiếp. */
+    private function shopSetsStatus(string $order, OrderStatus $status, float $daysAgo): void
+    {
         $shops = Shop::query()->with('owner')->whereIn('id', DB::table('suborders')->where('order_id', $order)->select('shop_id'))->get();
-        foreach ([[OrderStatus::Confirmed, $confirmedDaysAgo], [OrderStatus::Shipping, $shippedDaysAgo]] as [$status, $daysAgo]) {
-            $this->at($daysAgo, function () use ($shops, $order, $status): void {
-                foreach ($shops as $shop) {
-                    $this->shopOrders->changeStatus($shop, $shop->owner, $this->suborder($order, $shop), $status);
-                }
-            });
-        }
+        $this->at($daysAgo, function () use ($shops, $order, $status): void {
+            foreach ($shops as $shop) {
+                $this->shopOrders->changeStatus($shop, $shop->owner, $this->suborder($order, $shop), $status);
+            }
+        });
     }
 
     /** Khách bấm "Đã nhận được hàng" cho mọi phần của đơn. */
