@@ -23,25 +23,24 @@ import { wishlist } from '@/routes';
  * Dữ liệu trang yêu thích: tham số đọc từ URL (q, sort, categoryId, bộ lọc, page) để Back/F5 giữ trạng thái;
  * danh sách tải qua usePublicApi (tự hủy request cũ bằng AbortController khi tham số đổi).
  *
- * Bỏ yêu thích được gỡ ngay khỏi lưới và trừ vào các số đếm (lạc quan); lần tải sau thay thế hoàn toàn.
+ * Bỏ yêu thích được gỡ ngay khỏi lưới và trừ vào các số đếm (lạc quan), rồi tải lại trang hiện tại để
+ * lấy các mục máy chủ dồn lên từ trang sau.
  */
 export function useWishlist() {
     const query = parseWishlistQuery(usePage().url);
     const list = usePublicApi<WishlistPage>(wishlistListUrl(query));
-    // Mục vừa bỏ, gắn với lần tải đang hiện: dữ liệu mới về thì tự hết hiệu lực, không cần effect để xóa.
-    const [removed, setRemoved] = useState<{
-        page: WishlistPage | null;
-        items: WishlistItem[];
-    }>({ page: null, items: [] });
+    // Id các mục đã bỏ thành công. Một lần tải còn chứa mục đã bỏ (gửi trước khi DELETE xong) thì mục đó
+    // được gỡ và trừ khỏi số đếm; lần tải đã không còn mục đó thì không phải trừ gì.
+    const [removedIds, setRemovedIds] = useState<ReadonlySet<string>>(
+        () => new Set(),
+    );
     const [cleared, setCleared] = useState<WishlistPage | null>(null);
 
     const loaded = list.data ?? (list.loading ? list.previousData : null);
-    const removedItems =
-        removed.page === loaded && loaded !== null ? removed.items : [];
     const data =
         loaded === null
             ? null
-            : applyRemoved(loaded, removedItems, cleared === loaded);
+            : applyRemoved(loaded, removedIds, cleared === loaded);
 
     // Phiên hết hạn trong lúc ở trang: về trang đăng nhập như các API khác.
     const expired =
@@ -86,23 +85,31 @@ export function useWishlist() {
             page: 1,
         });
 
-    /** Gỡ ngay card vừa bỏ; trang hết card mà vẫn còn mục ở trang khác thì tải lại. */
+    /**
+     * Gỡ ngay card vừa bỏ rồi tải lại trang hiện tại: máy chủ đã dồn mục của trang sau lên. Cập nhật dạng
+     * hàm để hai lượt bỏ xong từ cùng một lần render không ghi đè nhau.
+     */
     const markRemoved = (item: WishlistItem) => {
-        if (loaded === null) {
-            return;
-        }
-        const items = [...removedItems, item];
-        setRemoved({ page: loaded, items });
-        const left = loaded.items.length - items.length;
-        if (left <= 0 && loaded.pagination.total - items.length > 0) {
-            list.retry();
-        }
+        setRemovedIds((previous) => new Set(previous).add(item.id));
+        list.retry();
+    };
+
+    /** Hoàn tác bỏ yêu thích (đã thêm lại thành công): hiện lại card ở lần tải sau. */
+    const markRestored = (item: WishlistItem) => {
+        setRemovedIds((previous) => {
+            const next = new Set(previous);
+            next.delete(item.id);
+
+            return next;
+        });
+        list.retry();
     };
 
     /** DELETE /api/customer/wishlist rồi hiện trạng thái rỗng ngay; lỗi thì ném cho trang báo toast. */
     const clearAll = async () => {
         await clearWishlist();
         clearWishlistStatuses();
+        setRemovedIds(new Set());
         setCleared(loaded);
         refreshWishlistCount();
         if (query.page > 1 || hasCriteria(query)) {
@@ -135,6 +142,7 @@ export function useWishlist() {
         goToPage,
         clearFilters,
         markRemoved,
+        markRestored,
         clearAll,
     };
 }
@@ -158,10 +166,10 @@ function go(next: WishlistQuery, mode: 'push' | 'replace' = 'push') {
     });
 }
 
-/** Trừ các mục vừa bỏ khỏi danh sách, tổng, tab "Tất cả" và tab danh mục của chúng. */
+/** Trừ các mục đã bỏ mà lần tải này còn chứa khỏi danh sách, tổng, tab "Tất cả" và tab danh mục. */
 function applyRemoved(
     page: WishlistPage,
-    removed: WishlistItem[],
+    removedIds: ReadonlySet<string>,
     cleared: boolean,
 ): WishlistPage {
     if (cleared) {
@@ -171,10 +179,10 @@ function applyRemoved(
             meta: { categories: [], totalAll: 0 },
         };
     }
+    const removed = page.items.filter((item) => removedIds.has(item.id));
     if (removed.length === 0) {
         return page;
     }
-    const ids = new Set(removed.map((item) => item.id));
     const byCategory = new Map<string, number>();
     for (const item of removed) {
         if (item.category) {
@@ -186,7 +194,7 @@ function applyRemoved(
     }
 
     return {
-        items: page.items.filter((item) => !ids.has(item.id)),
+        items: page.items.filter((item) => !removedIds.has(item.id)),
         pagination: {
             ...page.pagination,
             total: Math.max(0, page.pagination.total - removed.length),

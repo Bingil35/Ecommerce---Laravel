@@ -58,9 +58,12 @@ export const DEFAULT_WISHLIST_QUERY: WishlistQuery = {
 /** perPage gửi lên API: chia hết cho 5/4/2 cột của lưới. */
 export const WISHLIST_PER_PAGE = 20;
 
-/** Đọc tham số từ URL (Back/F5 giữ trạng thái); giá trị lạ thì về mặc định. */
+/**
+ * Đọc tham số từ URL (Back/F5 giữ trạng thái); giá trị lạ thì về mặc định. Chỉ cần query string nên
+ * dùng base cố định thay cho window.location, để chạy được cả khi render trên máy chủ (SSR).
+ */
 export function parseWishlistQuery(url: string): WishlistQuery {
-    const params = new URL(url, window.location.origin).searchParams;
+    const params = new URL(url, 'http://localhost').searchParams;
     const sort = params.get('sort');
     const page = Number(params.get('page'));
     const price = (key: string) => {

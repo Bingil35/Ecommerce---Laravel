@@ -7,13 +7,16 @@ import { discountPercent, formatNumber, formatPrice } from '@/lib/storefront';
 import { show } from '@/routes/products';
 import type { PublicProduct } from '@/types';
 
-/** wishlisted: trạng thái yêu thích do danh sách chứa card lấy theo lô (ProductGrid). */
+/**
+ * wishlisted: trạng thái yêu thích do danh sách chứa card lấy theo lô (ProductGrid); null là chưa biết
+ * (nút tim khóa lại cho tới khi biết).
+ */
 export function ProductCard({
     product,
     wishlisted = false,
 }: {
     product: PublicProduct;
-    wishlisted?: boolean;
+    wishlisted?: boolean | null;
 }) {
     const discount = discountPercent(product.price, product.comparePrice);
     // Ảnh hỏng thì đổi sang khung chữ đúng một lần, không tải lại để tránh lặp vô hạn.

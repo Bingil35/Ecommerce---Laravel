@@ -22,6 +22,7 @@
  * Trang hiện nhiều sản phẩm nên lấy trạng thái một lần cho cả danh sách bằng useWishlistStatuses(ids)
  * (lib/wishlist-status, gọi GET /api/customer/wishlist/status theo lô 50 id và dùng chung giữa các nút)
  * rồi truyền vào active, như ProductGrid. Nút tự ghi trạng thái mới vào kho dùng chung đó.
+ * active={null} nghĩa là chưa biết (đang tải): nút bị khóa, không đoán là chưa yêu thích.
  */
 import { router, usePage } from '@inertiajs/react';
 import { Heart } from 'lucide-react';
@@ -53,8 +54,11 @@ const ICON_SIZE: Record<Size, string> = {
 
 export type WishlistButtonProps = {
     productId: string;
-    /** Chế độ controlled. Không truyền thì component tự giữ trạng thái từ initialActive. */
-    active?: boolean;
+    /**
+     * Chế độ controlled. Không truyền thì component tự giữ trạng thái từ initialActive.
+     * null: trạng thái chưa biết, nút bị khóa cho tới khi có giá trị.
+     */
+    active?: boolean | null;
     initialActive?: boolean;
     /** Gọi sau khi API thành công với trạng thái mới; lỗi thì không gọi. */
     onChange?: (nextActive: boolean) => void;
@@ -80,12 +84,14 @@ export function WishlistButton({
     const [ownActive, setOwnActive] = useState(initialActive);
     // Trạng thái lạc quan trong lúc chờ API; null là đang hiện đúng trạng thái thật.
     const [pending, setPending] = useState<boolean | null>(null);
-    const current = pending ?? active ?? ownActive;
+    const unknown = pending === null && active === null;
+    const current =
+        pending ?? (active === undefined ? ownActive : active) ?? false;
 
     const toggle = async (event: MouseEvent<HTMLButtonElement>) => {
         event.preventDefault();
         event.stopPropagation();
-        if (pending !== null) {
+        if (pending !== null || unknown) {
             return;
         }
         if (!auth.user) {
@@ -121,18 +127,24 @@ export function WishlistButton({
         }
     };
 
-    const actionLabel = current ? 'Bỏ khỏi yêu thích' : 'Thêm vào yêu thích';
+    const actionLabel = unknown
+        ? 'Đang tải trạng thái yêu thích'
+        : current
+          ? 'Bỏ khỏi yêu thích'
+          : 'Thêm vào yêu thích';
 
     return (
         <button
             type="button"
             onClick={toggle}
-            disabled={pending !== null}
-            aria-pressed={current}
+            disabled={pending !== null || unknown}
+            aria-busy={unknown || undefined}
+            aria-pressed={unknown ? undefined : current}
             aria-label={variant === 'inline' && label ? undefined : actionLabel}
             title={actionLabel}
             className={cn(
                 'group/wishlist inline-flex shrink-0 items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-kala-blue focus-visible:ring-offset-1 disabled:cursor-wait',
+                unknown && 'opacity-60',
                 variant === 'overlay'
                     ? cn(
                           'rounded-full bg-white shadow-sm hover:shadow-md',

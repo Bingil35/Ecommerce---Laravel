@@ -46,7 +46,7 @@ export default function WishlistPage() {
                     addToWishlist(item.id).then(
                         () => {
                             setWishlistStatus(item.id, true);
-                            wishlist.retry();
+                            wishlist.markRestored(item);
                             refreshWishlistCount();
                         },
                         (reason: unknown) => toast.error(errorMessage(reason)),

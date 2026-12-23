@@ -235,7 +235,7 @@ function FilterPopover({
                 type="number"
                 inputMode="numeric"
                 min={0}
-                step={1000}
+                step="any"
                 value={draft[key]}
                 onChange={(event) => {
                     setLocalError(null);
