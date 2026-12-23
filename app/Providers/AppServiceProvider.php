@@ -6,6 +6,7 @@ use App\Models\Shop;
 use App\Models\User;
 use App\Policies\ShopPolicy;
 use App\Policies\UserPolicy;
+use App\Services\ShopFollow\ShopFollows;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +33,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Shop::class, ShopPolicy::class);
         Gate::policy(User::class, UserPolicy::class);
         Gate::before(fn (User $user) => ! $user->isActive() ? false : ($user->hasRole('ADMIN') ? true : null));
+        // Xóa tài khoản: khóa ngoại tự xóa dòng shopfollowers nhưng không giảm shops.followers_count (SCRUM-86/87).
+        User::deleting(fn (User $user) => app(ShopFollows::class)->releaseUser($user));
     }
 
     /**

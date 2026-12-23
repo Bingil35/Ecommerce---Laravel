@@ -122,7 +122,7 @@ class ProfileController extends Controller
             $profile->terminateSessions();
 
             return $avatarPath;
-        });
+        }, 3); // Chạy lại khi deadlock: User::deleting còn khóa và giảm followers_count của các shop đang theo dõi.
 
         // Không quay vòng remember_token trên model đã xóa: save() có thể tạo lại tài khoản.
         Auth::logoutCurrentDevice();
