@@ -140,6 +140,24 @@ class PublicStorefront
         return $this->present($items, $categories);
     }
 
+    /**
+     * Card sản phẩm (cùng định dạng danh sách công khai) cho các id cho trước, theo id.
+     * Id không còn công khai (ProductCatalog::listed) bị bỏ qua. Dùng cho wishlist (SCRUM-86).
+     *
+     * @param  list<string>  $ids
+     * @return array<string, array<string, mixed>>
+     */
+    public function cards(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $categories = $this->catalog->categories();
+        $cards = $this->present($this->products($categories)->whereIn('products.id', $ids)->get(), $categories);
+
+        return array_column($cards, null, 'id');
+    }
+
     private function openShop(string $slug): Shop
     {
         $shop = Shop::query()->openForSales()->where('slug', $slug)->first();
