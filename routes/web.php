@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\ProductReviewController;
 use App\Http\Controllers\ProductMediaController;
 use App\Http\Controllers\Shop\ShopPageController;
 use App\Http\Controllers\StorefrontController;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', StorefrontController::class)->name('home');
@@ -31,7 +32,11 @@ Route::inertia('dieu-khoan-su-dung', 'legal/terms')->name('terms');
 */
 
 Route::middleware(['auth', 'active', 'verified'])->group(function () {
-    Route::inertia('dashboard', 'dashboard')->name('dashboard');
+    // Trang chủ của khách hàng là storefront: /dashboard chỉ còn giữ các lớp kiểm tra
+    // (đăng nhập, khóa tài khoản, xác minh email) rồi chuyển về trang chủ.
+    // Giữ nguyên query string (vd. ?verified=1 sau khi xác minh email để hiện thông báo).
+    Route::get('dashboard', fn (Request $request) => redirect()->route('home', $request->query()))
+        ->name('dashboard');
 
     Route::get('shop-registration', [ShopPageController::class, 'registration'])
         ->middleware('role:CUSTOMER')
@@ -59,10 +64,13 @@ Route::middleware(['auth', 'active', 'verified'])->prefix('api')->name('api.')->
 
 require __DIR__.'/auth.php';
 require __DIR__.'/settings.php';
+require __DIR__.'/customer-shop-follows.php';
 require __DIR__.'/shop-vouchers.php';
 require __DIR__.'/admin-management.php';
+require __DIR__.'/customer-recently-viewed.php';
 require __DIR__.'/customer-addresses.php';
 require __DIR__.'/customer-cart.php';
+require __DIR__.'/customer-wishlist.php';
 require __DIR__.'/customer-orders.php';
 require __DIR__.'/shop-orders.php';
 require __DIR__.'/customer-reviews.php';

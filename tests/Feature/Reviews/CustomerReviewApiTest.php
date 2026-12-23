@@ -111,24 +111,50 @@ class CustomerReviewApiTest extends TestCase
             ->where('reviewUpdates.0.product', ['name' => 'Ly gốm', 'slug' => null]));
     }
 
-    public function test_the_product_and_shop_are_locked_before_anything_else_is_read(): void
+    /**
+     * Câu lệnh chạy trong giao dịch, theo thứ tự.
+     *
+     * @return list<string>
+     */
+    private function transactionQueries(callable $action): array
     {
+        $outer = DB::transactionLevel();
         $queries = [];
-        DB::listen(function ($query) use (&$queries): void {
-            $queries[] = $query->sql;
+        DB::listen(function ($query) use (&$queries, $outer): void {
+            if (DB::transactionLevel() > $outer) {
+                $queries[] = $query->sql;
+            }
         });
+        $action();
 
-        $this->write($this->buyer)->assertCreated();
+        return $queries;
+    }
 
-        // Hai đánh giá cùng shop phải chạy lần lượt và thấy dữ liệu của nhau: khóa sản phẩm, rồi shop, trước khi đọc đơn hàng.
-        $index = fn (string $pattern) => collect($queries)->search(fn (string $sql) => preg_match($pattern, $sql) === 1);
-        $product = $index('/^select "p"\."id", "p"\."shop_id" from "product_variants" as "v"/');
-        $shop = $index('/^select "id" from "shops" where "id" = \?/');
-        $line = $index('/from "orderdetails" as "d"/');
-        $this->assertIsInt($product);
-        $this->assertIsInt($shop);
-        $this->assertIsInt($line);
-        $this->assertTrue($product < $shop && $shop < $line, implode("\n", $queries));
+    public function test_a_review_locks_shop_product_and_variant_in_order_before_reading_anything(): void
+    {
+        $queries = $this->transactionQueries(fn () => $this->write($this->buyer)->assertCreated());
+
+        // Cùng thứ tự với luồng chủ shop lưu sản phẩm (shop -> sản phẩm -> biến thể); ngược thứ tự thì hai bên deadlock.
+        // Chưa có câu đọc nào trước các khóa: MySQL chụp dữ liệu từ câu đọc đầu tiên, đọc sớm thì tính thiếu đánh giá.
+        $locks = array_slice($queries, 0, 4);
+        $this->assertSame([
+            'select * from "users" where "users"."id" = ? limit 1',
+            'select "id" from "shops" where "id" = ? limit 1',
+            'select "id" from "products" where "id" = ? limit 1',
+            'select "id" from "product_variants" where "id" = ? limit 1',
+        ], $locks);
+        $this->assertStringContainsString('from "orderdetails" as "d"', $queries[4]);
+    }
+
+    public function test_a_reply_locks_the_shop_before_the_review_and_product(): void
+    {
+        $review = $this->write($this->buyer)->assertCreated()->json('data.id');
+
+        $queries = $this->transactionQueries(fn () => $this->actingAs($this->owner)
+            ->postJson("/api/shop-owner/reviews/$review/reply", ['content' => 'Cảm ơn bạn!'])->assertOk());
+
+        $this->assertSame('select "id" from "shops" where "id" = ? limit 1', $queries[0]);
+        $this->assertStringContainsString('from "productreviews" as "r" inner join "products" as "p"', $queries[1]);
     }
 
     public function test_a_star_only_review_is_allowed(): void
