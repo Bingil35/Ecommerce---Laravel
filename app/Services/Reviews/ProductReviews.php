@@ -89,10 +89,9 @@ class ProductReviews
      */
     public function create(User $user, string $suborderId, string $variantId, int $rating, ?string $content): array
     {
-        $reviewId = DB::transaction(function () use ($user, $suborderId, $variantId, $rating, $content): string {
-            // Khóa tài khoản: hai lần bấm gửi chạy lần lượt, lần sau thấy đánh giá đã có.
-            User::query()->whereKey($user->getKey())->lockForUpdate()->first();
-            $this->lockRatingTargets($variantId);
+        $target = $this->ratingTarget($variantId);
+        $reviewId = DB::transaction(function () use ($user, $target, $suborderId, $variantId, $rating, $content): string {
+            $this->lockForReview($user, $target, $variantId);
 
             $line = DB::table('orderdetails as d')
                 ->join('suborders as s', 's.id', '=', 'd.suborder_id')
@@ -198,6 +197,8 @@ class ProductReviews
     public function reply(Shop $shop, string $reviewId, string $content): array
     {
         DB::transaction(function () use ($shop, $reviewId, $content): void {
+            // Shop trước, rồi mới tới đánh giá và sản phẩm: cùng thứ tự khóa với lưu sản phẩm và gửi đánh giá.
+            DB::table('shops')->where('id', $shop->id)->lockForUpdate()->first(['id']);
             $review = ! Str::isUuid($reviewId) ? null : DB::table('productreviews as r')->join('products as p', 'p.id', '=', 'r.product_id')
                 ->where('r.id', $reviewId)->where('p.shop_id', $shop->id)->lockForUpdate()->first(['r.id', 'r.user_id', 'p.name']);
             abort_if($review === null, 404, 'Không tìm thấy đánh giá của shop.');
@@ -348,18 +349,35 @@ class ProductReviews
     }
 
     /**
-     * Khóa sản phẩm rồi shop của biến thể, trước mọi câu đọc thường trong giao dịch tạo đánh giá.
-     *
-     * Đánh giá cho cùng một shop vì thế chạy lần lượt. Câu đọc thường đầu tiên (MySQL chụp dữ liệu của giao dịch từ đó) chỉ
-     * chạy sau khi giao dịch trước đã commit, nên điểm trung bình tính lại luôn thấy đủ các đánh giá, kể cả đánh giá vừa ghi.
+     * Sản phẩm và shop của biến thể, để biết cần khóa dòng nào. Đọc trước khi mở giao dịch: một biến thể không đổi sản phẩm
+     * và một sản phẩm không đổi shop. Dữ liệu để kiểm tra và tính điểm thì đọc lại sau khi đã khóa.
      */
-    private function lockRatingTargets(string $variantId): void
+    private function ratingTarget(string $variantId): ?stdClass
     {
-        $product = DB::table('product_variants as v')->join('products as p', 'p.id', '=', 'v.product_id')
-            ->where('v.id', $variantId)->lockForUpdate()->first(['p.id', 'p.shop_id']);
-        if ($product !== null && $product->shop_id !== null) {
-            DB::table('shops')->where('id', $product->shop_id)->lockForUpdate()->first(['id']);
+        return DB::table('product_variants as v')->join('products as p', 'p.id', '=', 'v.product_id')
+            ->where('v.id', $variantId)->first(['v.product_id', 'p.shop_id']);
+    }
+
+    /**
+     * Khóa các dòng cần cho một đánh giá mới, trước mọi câu đọc trong giao dịch, theo thứ tự shop -> sản phẩm -> biến thể.
+     *
+     * - Cùng thứ tự với chủ shop lưu sản phẩm (ProductManagement): hai bên chỉ chờ nhau lần lượt, không khóa chéo.
+     * - Các đánh giá của một shop chạy lần lượt. Câu đọc đầu tiên (MySQL chụp dữ liệu của giao dịch từ đó) chỉ chạy sau khi
+     *   đã khóa shop, nên điểm tính lại luôn thấy đủ các đánh giá đã commit trước đó.
+     * - Tài khoản khách khóa đầu tiên: bấm gửi hai lần thì lần sau thấy đánh giá đã có. Không khóa tài khoản chủ shop ở đây,
+     *   vì lưu sản phẩm khóa shop rồi mới dùng tới dòng tài khoản đó (lịch sử kho).
+     */
+    private function lockForReview(User $user, ?stdClass $target, string $variantId): void
+    {
+        User::query()->whereKey($user->getKey())->lockForUpdate()->first();
+        if ($target === null) {
+            return;
         }
+        if ($target->shop_id !== null) {
+            DB::table('shops')->where('id', $target->shop_id)->lockForUpdate()->first(['id']);
+        }
+        DB::table('products')->where('id', $target->product_id)->lockForUpdate()->first(['id']);
+        DB::table('product_variants')->where('id', $variantId)->lockForUpdate()->first(['id']);
     }
 
     /** Tính lại điểm trung bình và số lượt đánh giá đã lưu sẵn ở sản phẩm và shop. */
