@@ -1,0 +1,25 @@
+<?php
+
+use App\Http\Controllers\OrdersController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('api/public/products/{product}/reviews', [OrdersController::class, 'publicReviews'])->whereUuid('product')->middleware('throttle:120,1');
+Route::middleware(['auth', 'active', 'verified'])->group(function (): void {
+    Route::middleware('role:CUSTOMER')->group(function (): void {
+        Route::get('checkout', [OrdersController::class, 'checkoutPage']);
+        Route::get('orders', [OrdersController::class, 'page']);
+        Route::get('api/customer/orders', [OrdersController::class, 'index']);
+        Route::post('api/customer/checkout/quote', [OrdersController::class, 'quote'])->middleware('throttle:60,1');
+        Route::post('api/customer/checkout', [OrdersController::class, 'place'])->middleware('throttle:30,1');
+        Route::patch('api/customer/orders/{suborder}', [OrdersController::class, 'transition'])->whereUuid('suborder');
+        Route::post('api/customer/orders/{suborder}/reviews', [OrdersController::class, 'review'])->whereUuid('suborder')->middleware('throttle:30,1');
+    });
+    Route::get('manage/orders', [OrdersController::class, 'page'])->middleware('role:SHOP_OWNER,ADMIN');
+    Route::get('api/manage/orders', [OrdersController::class, 'index'])->middleware('role:SHOP_OWNER,ADMIN');
+    Route::patch('api/manage/orders/{suborder}', [OrdersController::class, 'transition'])->whereUuid('suborder')->middleware('role:SHOP_OWNER,ADMIN');
+    Route::middleware('role:ADMIN')->group(function (): void {
+        Route::inertia('admin/customer-reviews', 'orders/reviews');
+        Route::get('api/admin/customer-reviews', [OrdersController::class, 'reviews']);
+        Route::patch('api/admin/customer-reviews/{review}', [OrdersController::class, 'moderate'])->whereUuid('review');
+    });
+});
