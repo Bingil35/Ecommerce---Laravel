@@ -2,14 +2,18 @@
 
 namespace App\Providers;
 
+use App\Events\CustomerReviewModerated;
+use App\Events\SuborderTransitioned;
 use App\Models\Shop;
 use App\Models\User;
 use App\Policies\ShopPolicy;
 use App\Policies\UserPolicy;
+use App\Services\Points\KalaPoints;
 use App\Services\ShopFollow\ShopFollows;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -29,6 +33,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Event::listen(SuborderTransitioned::class, [KalaPoints::class, 'order']);
+        Event::listen(CustomerReviewModerated::class, [KalaPoints::class, 'review']);
         $this->configureDefaults();
         Gate::policy(Shop::class, ShopPolicy::class);
         Gate::policy(User::class, UserPolicy::class);
