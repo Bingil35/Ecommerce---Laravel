@@ -20,6 +20,16 @@ class RebuildShopsTableMigrationTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Test gọi riêng down() của migration này trong khi products và các bảng sau vẫn trỏ khóa ngoại vào shops; MySQL không
+        // cho xóa bảng đang được tham chiếu. Rollback theo đúng thứ tự trên MySQL được kiểm tra ở MigrationRollbackTest.
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('Chỉ chạy trên SQLite.');
+        }
+    }
+
     private function migration(): Migration
     {
         return require database_path('migrations/2026_11_29_100000_rebuild_shops_table.php');

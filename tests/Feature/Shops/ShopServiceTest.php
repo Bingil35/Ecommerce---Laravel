@@ -233,11 +233,12 @@ class ShopServiceTest extends TestCase
     public function test_cut_slugs_do_not_end_with_a_dash_before_the_suffix()
     {
         // Phần gốc sau khi cắt kết thúc bằng "-" thì phải bỏ dấu này trước khi thêm "-2".
-        $name = str_repeat('a', 252).' bcd';
+        // Tên đúng 255 ký tự (tối đa của cột); "Æ" thành "ae" nên slug dài hơn tên 1 ký tự.
+        $name = 'Æ'.str_repeat('a', 250).' bcd';
         $first = $this->service->register(User::factory()->create(), ['shop_name' => $name])->slug;
         $second = $this->service->register(User::factory()->create(), ['shop_name' => $name])->slug;
 
-        $this->assertSame(str_repeat('a', 252).'-bc', $first);
-        $this->assertSame(str_repeat('a', 252).'-2', $second);
+        $this->assertSame('ae'.str_repeat('a', 250).'-bc', $first);
+        $this->assertSame('ae'.str_repeat('a', 250).'-2', $second);
     }
 }

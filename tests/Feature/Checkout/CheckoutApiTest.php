@@ -170,7 +170,7 @@ class CheckoutApiTest extends TestCase
         // Shop sửa voucher còn 10% đúng lúc đơn đang được ghi: bước xem lại tính 50% (100.000 ₫),
         // lúc ghi nhận lượt dùng chỉ còn 10% (180.000 ₫).
         DB::connection()->beforeExecuting(function (string $query) use ($coupon): void {
-            if (str_starts_with($query, 'insert into "suborders"')) {
+            if (str_starts_with(str_replace('`', '"', $query), 'insert into "suborders"')) {
                 DB::table('coupons')->where('id', $coupon->id)->update(['discount_value' => 10]);
             }
         });
@@ -222,7 +222,7 @@ class CheckoutApiTest extends TestCase
         $suborders = 0;
         // Hàng của shop thứ hai bị bán hết ngay sau khi đơn con đầu tiên đã ghi xong (tranh chấp tồn kho).
         DB::connection()->beforeExecuting(function (string $query) use (&$suborders): void {
-            if (str_starts_with($query, 'insert into "suborders"') && ++$suborders === 2) {
+            if (str_starts_with(str_replace('`', '"', $query), 'insert into "suborders"') && ++$suborders === 2) {
                 DB::table('inventories')->update(['reserved_quantity' => DB::raw('quantity')]);
             }
         });
