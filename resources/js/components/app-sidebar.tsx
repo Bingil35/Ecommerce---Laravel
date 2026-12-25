@@ -67,6 +67,21 @@ export function AppSidebar() {
               },
           ]
         : [...mainNavItems];
+    items.push({ title: 'Đơn mua', href: '/orders', icon: Package });
+    if (auth.roles.includes('SHOP_OWNER') || auth.roles.includes('ADMIN')) {
+        items.push({
+            title: 'Quản lý đơn hàng',
+            href: '/manage/orders',
+            icon: Package,
+        });
+    }
+    if (auth.roles.includes('ADMIN')) {
+        items.push({
+            title: 'Đánh giá sau mua',
+            href: '/admin/customer-reviews',
+            icon: ClipboardCheck,
+        });
+    }
     if (
         auth.roles.includes('CUSTOMER') &&
         !auth.roles.includes('SHOP_OWNER') &&

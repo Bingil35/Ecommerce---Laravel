@@ -173,6 +173,9 @@ export function StorefrontHeader() {
                                 </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-56">
+                                <DropdownMenuItem asChild>
+                                    <Link href="/orders">Đơn mua của tôi</Link>
+                                </DropdownMenuItem>
                                 {isAdmin && (
                                     <>
                                         <DropdownMenuItem asChild>
