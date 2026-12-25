@@ -55,7 +55,7 @@ class Checkout
             // Lock all variants in a stable order before reading price/stock/benefits.
             $variants = DB::table('cartdetails')->whereIn('id', $input['itemIds'])->orderBy('variant_id')->pluck('variant_id');
             DB::table('product_variants')->whereIn('id', $variants)->orderBy('id')->lockForUpdate()->get();
-            $quote = $this->calculate($buyer, $input);
+            $quote = $this->calculate($buyer, $input, true);
             abort_unless(hash_equals($saved->fingerprint, $this->fingerprint($quote)), 409, 'Giá hoặc ưu đãi đã thay đổi. Vui lòng tính lại.');
             $order = (string) Str::uuid();
             DB::table('orders')->insert(['id' => $order, 'user_id' => $buyer->id, 'idempotency_key' => $key, 'quote_id' => $quoteId,
@@ -68,7 +68,7 @@ class Checkout
                     $lineId = (string) Str::uuid();
                     $this->stock->reserveForCheckout($line['variantId'], $line['quantity'], $buyer);
                     DB::table('order_lines')->insert(['id' => $lineId, 'suborder_id' => $suborder, 'variant_id' => $line['variantId'], 'product_id' => $line['productId'],
-                        'product_name' => $line['productName'], 'sku' => $line['sku'], 'quantity' => $line['quantity'], 'unit_price' => $line['price'], 'line_total' => $line['lineTotal']]);
+                        'product_name' => $line['productName'], 'sku' => $line['sku'], 'quantity' => $line['quantity'], 'unit_price' => $line['price'], 'line_total' => $line['lineTotal'], 'original_price' => $line['originalPrice']]);
                     $this->pricing->reserve($buyer, $lineId, $line);
                 }
                 if ($shop['couponId'] !== null) {
@@ -87,7 +87,7 @@ class Checkout
     /** @param array<string, mixed> $input
      * @return array<string, mixed>
      */
-    private function calculate(User $buyer, array $input): array
+    private function calculate(User $buyer, array $input, bool $lock = false): array
     {
         $address = DB::table('useraddresses')->where('id', $input['addressId'])->where('user_id', $buyer->id)
             ->first(['recipient_name', 'recipient_phone', 'province_city', 'ward', 'address_detail']);
@@ -101,6 +101,7 @@ class Checkout
             ->join('product_variants as v', 'v.id', '=', 'd.variant_id')->join('products as p', 'p.id', '=', 'v.product_id')
             ->join('shops as sh', 'sh.id', '=', 'p.shop_id')->join('inventories as i', 'i.variant_id', '=', 'v.id')
             ->where('c.user_id', $buyer->id)->whereIn('d.id', $input['itemIds'])->orderBy('p.shop_id')->orderBy('v.id')
+            ->when($lock, fn ($query) => $query->lockForUpdate())
             ->get(['d.id', 'd.quantity', 'v.id as variant_id', 'v.price', 'v.sku', 'v.status', 'p.id as product_id', 'p.name', 'p.shop_id', 'sh.owner_user_id', 'i.quantity as stock', 'i.reserved_quantity']);
         if ($items->count() !== count($input['itemIds']) || $items->isEmpty()) {
             throw ValidationException::withMessages(['itemIds' => 'Giỏ hàng đã thay đổi hoặc không thuộc tài khoản.']);
@@ -124,7 +125,7 @@ class Checkout
             $shops[$item->shop_id]['cents'] += $amount;
             $shops[$item->shop_id]['lines'][] = ['itemId' => $item->id, 'variantId' => $item->variant_id, 'productId' => $item->product_id,
                 'productName' => $item->name, 'sku' => $item->sku, 'quantity' => (int) $item->quantity, 'price' => $pricing['price'],
-                'offerId' => $pricing['offerId'], 'lineTotal' => Money::decimal($amount)];
+                'offerId' => $pricing['offerId'], 'originalPrice' => Money::decimal(Money::cents((string) $item->price)), 'lineTotal' => Money::decimal($amount)];
         }
         foreach ($shops as &$shop) {
             $shop['subtotal'] = Money::decimal($shop['cents']);

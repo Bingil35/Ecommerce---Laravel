@@ -8,6 +8,7 @@ use App\Models\Shop;
 use App\Models\User;
 use App\Policies\ShopPolicy;
 use App\Policies\UserPolicy;
+use App\Services\FlashSales\FlashSales;
 use App\Services\Points\KalaPoints;
 use App\Services\ShopFollow\ShopFollows;
 use Carbon\CarbonImmutable;
@@ -33,6 +34,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Event::listen(SuborderTransitioned::class, [FlashSales::class, 'order']);
         Event::listen(SuborderTransitioned::class, [KalaPoints::class, 'order']);
         Event::listen(CustomerReviewModerated::class, [KalaPoints::class, 'review']);
         $this->configureDefaults();
