@@ -140,6 +140,12 @@ export function StorefrontHeader() {
         <header className="sticky top-0 z-40 border-b border-kala-field-border/60 bg-white/95 backdrop-blur">
             <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3 sm:gap-x-6">
                 <Logo />
+                <Link
+                    href="/flash-sales"
+                    className="text-sm font-semibold text-rose-700"
+                >
+                    Flash Sale
+                </Link>
                 <SearchBox />
                 <div className="ml-auto flex items-center sm:gap-2">
                     <HeaderIcon icon={Bell} label="Thông báo" />
@@ -173,6 +179,21 @@ export function StorefrontHeader() {
                                 </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-56">
+                                {(auth.roles.includes('SHOP_OWNER') ||
+                                    isAdmin) && (
+                                    <>
+                                        <DropdownMenuItem asChild>
+                                            <Link href="/manage/flash-sales">
+                                                Quản lý Flash Sale
+                                            </Link>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem asChild>
+                                            <Link href="/manage/orders">
+                                                Quản lý đơn hàng
+                                            </Link>
+                                        </DropdownMenuItem>
+                                    </>
+                                )}
                                 <DropdownMenuItem asChild>
                                     <Link href="/kala-xu">Kala Xu</Link>
                                 </DropdownMenuItem>

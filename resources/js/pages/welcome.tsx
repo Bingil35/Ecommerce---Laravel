@@ -15,6 +15,7 @@ import {
 } from '@/components/storefront/product-grid';
 import { SectionHeading } from '@/components/storefront/section-heading';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
+import { FlashSaleSection } from '@/components/storefront/flash-sales';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePublicApi } from '@/hooks/use-public-api';
 import { products } from '@/routes';
@@ -49,6 +50,7 @@ function HomeContent({ data }: { data: PublicHome }) {
     return (
         <>
             <BannerCarousel banners={data.banners} />
+            <FlashSaleSection compact />
 
             <section aria-labelledby="home-categories">
                 <SectionHeading
