@@ -4,6 +4,7 @@ namespace App\Services\Cart;
 
 use App\Models\User;
 use App\Services\Catalog\ProductCatalog;
+use App\Services\FlashSales\FlashSales;
 use App\Services\Vouchers\VoucherMoney;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +18,7 @@ use stdClass;
  * Giỏ chỉ lưu biến thể và số lượng. Giá, tồn và việc còn bán hay không luôn đọc lại từ catalog,
  * nên giỏ không bao giờ hiện giá cũ. Tiền tính bằng số nguyên xu (VoucherMoney) để không lệch làm tròn.
  *
- * @phpstan-type CartLine array{id: string, variantId: string, productId: string, productName: string, productSlug: string, thumbnailUrl: string|null, sku: string, options: list<array{name: string, value: string}>, price: string, comparePrice: string|null, quantity: int, availableStock: int, lineTotal: string, purchasable: bool, issue: string|null, issueMessage: string|null}
+ * @phpstan-type CartLine array{id: string, variantId: string, productId: string, productName: string, productSlug: string, thumbnailUrl: string|null, sku: string, options: list<array{name: string, value: string}>, price: string, comparePrice: string|null, quantity: int, availableStock: int, lineTotal: string, purchasable: bool, issue: string|null, issueMessage: string|null, flashSale?: array<string, mixed>}
  * @phpstan-type CartShop array{shop: array{id: string, name: string, slug: string}, items: list<CartLine>, itemCount: int, subtotal: string}
  * @phpstan-type CartData array{shops: list<CartShop>, itemCount: int, subtotal: string}
  */
@@ -32,13 +33,14 @@ class CustomerCart
     public function show(User $user): array
     {
         $lines = $this->lines($user);
+        $flashes = app(FlashSales::class)->previews(array_values($lines->pluck('variant_id')->unique()->all()));
         $shops = [];
         $itemCount = 0;
         $subtotal = 0;
 
         foreach ($lines->groupBy('shop_id') as $shopLines) {
             $first = $shopLines->first();
-            $items = array_values($shopLines->map(fn (stdClass $line) => $this->present($line))->all());
+            $items = array_values($shopLines->map(fn (stdClass $line) => $this->present($line, $flashes[(string) $line->variant_id] ?? null))->all());
             $purchasable = array_filter($items, fn (array $item) => $item['purchasable']);
             $shopSubtotal = array_sum(array_map(fn (array $item) => VoucherMoney::cents($item['lineTotal']), $purchasable));
             $shopCount = array_sum(array_column($purchasable, 'quantity'));
@@ -261,12 +263,21 @@ class CustomerCart
         });
     }
 
-    /** @return CartLine */
-    private function present(stdClass $line): array
+    /** @param array<string, mixed>|null $flash
+     * @return CartLine
+     */
+    private function present(stdClass $line, ?array $flash): array
     {
         $price = VoucherMoney::cents(number_format((float) $line->price, 2, '.', ''));
+        $original = $price;
+        if ($flash !== null) {
+            $price = VoucherMoney::cents($flash['salePrice']);
+        }
         $quantity = (int) $line->quantity;
         $available = max(0, (int) $line->stock_quantity - (int) $line->reserved_quantity);
+        if ($flash !== null) {
+            $available = min($available, $flash['purchasableQuantity']);
+        }
         [$issue, $message] = match (true) {
             ! $line->listed || $line->variant_status !== 'ACTIVE' || $price <= 0 => ['UNAVAILABLE', 'Sản phẩm hiện không bán.'],
             $available === 0 => ['OUT_OF_STOCK', 'Sản phẩm đã hết hàng.'],
@@ -275,6 +286,7 @@ class CustomerCart
         };
 
         return [
+            ...($flash === null ? [] : ['flashSale' => $flash]),
             'id' => (string) $line->id,
             'variantId' => (string) $line->variant_id,
             'productId' => (string) $line->product_id,
@@ -285,7 +297,7 @@ class CustomerCart
             'sku' => (string) $line->sku,
             'options' => $line->options,
             'price' => VoucherMoney::decimal($price),
-            'comparePrice' => $line->compare_price === null ? null : number_format((float) $line->compare_price, 2, '.', ''),
+            'comparePrice' => $flash !== null ? VoucherMoney::decimal($original) : ($line->compare_price === null ? null : number_format((float) $line->compare_price, 2, '.', '')),
             'quantity' => $quantity,
             'availableStock' => $available,
             'lineTotal' => VoucherMoney::decimal($price * $quantity),

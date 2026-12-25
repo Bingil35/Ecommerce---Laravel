@@ -4,6 +4,7 @@ namespace App\Services\Storefront;
 
 use App\Models\Shop;
 use App\Services\Catalog\ProductCatalog;
+use App\Services\FlashSales\FlashSales;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use stdClass;
@@ -90,7 +91,7 @@ class ProductDetail
     /**
      * Biến thể đang bán, kèm giá trị thuộc tính theo đúng thứ tự thuộc tính và tồn có thể bán.
      *
-     * @return Collection<int, array{id: string, sku: string, price: string, comparePrice: string|null, availableStock: int, values: list<string>, mediaId: string|null}>
+     * @return Collection<int, array{id: string, sku: string, price: string, comparePrice: string|null, availableStock: int, values: list<string>, mediaId: string|null, flashSale?: array<string, mixed>}>
      */
     private function variants(string $product): Collection
     {
@@ -105,6 +106,7 @@ class ProductDetail
             ->orderBy('o.sort_order')->orderBy('o.id')
             ->get(['m.variant_id', 'ov.value'])->groupBy('variant_id');
         $media = DB::table('product_media')->where('product_id', $product)->pluck('id')->flip();
+        $flashes = app(FlashSales::class)->previews($rows->pluck('id')->all());
 
         return $rows->map(fn (stdClass $variant) => [
             'id' => (string) $variant->id,
@@ -115,6 +117,7 @@ class ProductDetail
             'availableStock' => max(0, (int) $variant->quantity - (int) $variant->reserved_quantity),
             'values' => array_values($values->get($variant->id, collect())->map(fn (stdClass $row) => (string) $row->value)->all()),
             'mediaId' => is_string($variant->primary_media_id) && $media->has($variant->primary_media_id) ? $variant->primary_media_id : null,
+            ...(isset($flashes[$variant->id]) ? ['flashSale' => $flashes[$variant->id]] : []),
         ])->values();
     }
 
