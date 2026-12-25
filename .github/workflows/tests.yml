@@ -23,6 +23,7 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: '8.4'
+          ini-values: memory_limit=1G
           extensions: zip
           tools: composer:v2
           coverage: none
@@ -40,3 +41,52 @@ jobs:
 
       - name: Run CI Checks
         run: composer ci:check
+
+  mysql-commerce:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: kala_testing
+          MYSQL_ROOT_PASSWORD: testingRoot
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -ptestingRoot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: kala_testing
+      DB_USERNAME: root
+      DB_PASSWORD: testingRoot
+      SESSION_DRIVER: array
+      CACHE_STORE: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, pdo_sqlite, zip
+          ini-values: memory_limit=1G
+          tools: composer:v2
+          coverage: none
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist
+      - name: Configure test application
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+      - name: Test InnoDB races and voucher snapshots
+        run: php artisan test --compact tests/Feature/FlashSales/MySqlConcurrencyTest.php tests/Feature/Vouchers/VoucherMySqlRetryTest.php
