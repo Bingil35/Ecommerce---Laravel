@@ -2,7 +2,7 @@
 
 Kịch bản đi theo 4 vai trò: khách vãng lai, khách hàng, quản trị viên, chủ shop. Mỗi bước ghi rõ **làm gì** và **kết quả mong đợi** để người demo kiểm tra trước buổi bảo vệ.
 
-Trạng thái: 23/12/2026. Giỏ hàng (PR #19) đã vào `main`. Checkout, theo dõi đơn của khách và xử lý đơn tại shop nằm trong PR #20; đánh giá sản phẩm nằm trong PR #24. Cần merge hai PR này trước khi demo trên `main`.
+Trạng thái: 26/12/2026. Giỏ hàng (PR #19) đã vào `main`. Checkout, theo dõi đơn của khách và xử lý đơn tại shop nằm trong PR #20; đánh giá sản phẩm nằm trong PR #24. Cần merge hai PR này trước khi demo trên `main`.
 
 ## 1. Chuẩn bị (khoảng 5 phút)
 
@@ -12,6 +12,8 @@ php artisan db:seed --class=DemoSeeder      # dữ liệu demo đầy đủ (ch�
 php artisan storage:link                    # một lần, để hiện ảnh demo và ảnh shop
 composer run dev                            # web + queue + vite (hoặc: npm run build && php artisan serve)
 ```
+
+Trước khi build, đặt `APP_NAME=Kala` trong `.env` để tiêu đề trang và sidebar hiện "Kala" thay vì "Laravel".
 
 Mở `http://127.0.0.1:8000`. Nên mở thêm một cửa sổ ẩn danh để đăng nhập hai vai trò cùng lúc (ví dụ khách hàng và chủ shop).
 
@@ -88,20 +90,20 @@ Mọi tài khoản dùng mật khẩu `password` và đã xác minh email.
 
 ## 5. Chủ shop (`shop-vai@kala.local`)
 
-| Bước | Làm gì                                                                        | Kết quả mong đợi                                                                                                                                |
-| ---- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| 5.1  | Vào "Cửa hàng của tôi"                                                        | Hồ sơ shop; đổi logo/ảnh bìa được ngay, ảnh không hợp lệ bị từ chối                                                                             |
-| 5.2  | Vào **Danh mục sản phẩm**, mở "Áo thun cotton Kala"                           | Trình sửa sản phẩm với thuộc tính, biến thể, giá, ảnh                                                                                           |
-| 5.3  | Ở trang Danh mục sản phẩm, mở thẻ **Quản lý tồn kho**                         | Đen-L gắn nhãn "Tồn thấp"; cột "Đang giữ" khớp các đơn chưa giao                                                                                |
-| 5.4  | Bấm "Lịch sử" ở Áo Trắng-M                                                    | Thấy các mốc: tồn đầu kỳ, giữ hàng khi khách đặt, bán hàng (đã giao)                                                                            |
-| 5.5  | Vào **Đơn hàng của shop**                                                     | Danh sách đơn có lọc trạng thái và tìm mã đơn; tab Chờ xác nhận có 1 đơn 159.000₫ (Áo Đen-M của khách)                                          |
-| 5.6  | Mở đơn đó, bấm "Xác nhận đơn" rồi "Bàn giao vận chuyển"                       | Trạng thái thành "Đã xác nhận" rồi "Đang giao", lịch sử ghi tên chủ shop                                                                        |
-| 5.7  | Ở cửa sổ của khách, tải lại đơn đó                                            | Phần Xưởng Vải không còn nút "Hủy đơn", có nút "Đã nhận được hàng"                                                                              |
-| 5.8  | Vào **Đánh giá sản phẩm**                                                     | Hộp "Đánh giá mới" liệt kê các đánh giá gần nhất; điểm trung bình 4.4, 5 đánh giá, 4 chưa trả lời; đánh giá 2 sao của Áo Trắng-L đã có phản hồi |
-| 5.9  | Tab "Chưa trả lời", trả lời đánh giá Khăn lụa của P\*\*\*à, bấm "Gửi trả lời" | Báo "Đã gửi trả lời đánh giá."; còn 3 chưa trả lời; trang Khăn lụa hiện "Phản hồi của Xưởng Vải Hà Nội"                                         |
-| 5.10 | Đăng nhập `thu-ha@kala.local` ở cửa sổ khác, vào "Đơn hàng của tôi"           | Hộp "Phản hồi đánh giá": "Xưởng Vải Hà Nội đã trả lời đánh giá của bạn"; bấm vào thì mở mục đánh giá của Khăn lụa                               |
-| 5.11 | Vào **Voucher của shop**                                                      | `VAI20K` đã dùng 1/100; tạo được voucher mới                                                                                                    |
-| 5.12 | Ở trang Danh mục sản phẩm, xem các thẻ tệp mẫu, xuất và **Nhập sản phẩm**     | Tải được file mẫu CSV/Excel, xuất danh sách hiện tại, nhập sản phẩm từ file                                                                     |
+| Bước | Làm gì                                                                        | Kết quả mong đợi                                                                                                                                 |
+| ---- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 5.1  | Vào "Cửa hàng của tôi"                                                        | Hồ sơ shop; đổi logo/ảnh bìa được ngay, ảnh không hợp lệ bị từ chối                                                                              |
+| 5.2  | Vào **Danh mục sản phẩm**, mở "Áo thun cotton Kala"                           | Trình sửa sản phẩm với thuộc tính, biến thể, giá, ảnh                                                                                            |
+| 5.3  | Ở trang Danh mục sản phẩm, mở thẻ **Quản lý tồn kho**                         | Đen-L gắn nhãn "Tồn thấp"; cột "Đang giữ" khớp các đơn chưa giao                                                                                 |
+| 5.4  | Bấm "Lịch sử" ở Áo Trắng-M                                                    | Thấy các mốc: tồn đầu kỳ, giữ hàng khi khách đặt, bán hàng (đã giao)                                                                             |
+| 5.5  | Vào **Đơn hàng của shop**                                                     | Danh sách đơn có lọc trạng thái và tìm mã đơn; tab Chờ xác nhận có đơn 159.000₫ (Áo Đen-M của khách), và đơn 129.000₫ nếu đã đặt hàng ở bước 3.8 |
+| 5.6  | Mở đơn 159.000₫, bấm "Xác nhận đơn" rồi "Bàn giao vận chuyển"                 | Trạng thái thành "Đã xác nhận" rồi "Đang giao", lịch sử ghi tên chủ shop                                                                         |
+| 5.7  | Ở cửa sổ của khách, tải lại đơn đó                                            | Phần Xưởng Vải không còn nút "Hủy đơn", có nút "Đã nhận được hàng"                                                                               |
+| 5.8  | Vào **Đánh giá sản phẩm**                                                     | Hộp "Đánh giá mới" liệt kê các đánh giá gần nhất; điểm trung bình 4.4, 5 đánh giá, 4 chưa trả lời; đánh giá 2 sao của Áo Trắng-L đã có phản hồi  |
+| 5.9  | Tab "Chưa trả lời", trả lời đánh giá Khăn lụa của P\*\*\*à, bấm "Gửi trả lời" | Báo "Đã gửi trả lời đánh giá."; còn 3 chưa trả lời; trang Khăn lụa hiện "Phản hồi của Xưởng Vải Hà Nội"                                          |
+| 5.10 | Đăng nhập `thu-ha@kala.local` ở cửa sổ khác, vào "Đơn hàng của tôi"           | Hộp "Phản hồi đánh giá": "Xưởng Vải Hà Nội đã trả lời đánh giá của bạn"; bấm vào thì mở mục đánh giá của Khăn lụa                                |
+| 5.11 | Vào **Voucher của shop**                                                      | `VAI20K` đã dùng 1/100 (2/100 nếu đã đặt hàng ở bước 3.8); tạo được voucher mới                                                                  |
+| 5.12 | Ở trang Danh mục sản phẩm, xem các thẻ tệp mẫu, xuất và **Nhập sản phẩm**     | Tải được file mẫu CSV/Excel, xuất danh sách hiện tại, nhập sản phẩm từ file                                                                      |
 
 ## 6. Phần kỹ thuật (nếu được hỏi)
 

@@ -90,6 +90,8 @@ class DemoSeeder extends Seeder
             'Xưởng xin lỗi anh vì áo chưa vừa ý. Anh nhắn shop để được đổi size hoặc đổi sang áo màu đen dày hơn nhé.'],
     ];
 
+    private const PROVINCE = 'Thành phố Hà Nội';
+
     /** Màu demo theo giá trị thuộc tính, dùng để vẽ ảnh biến thể. */
     private const COLORS = ['Trắng' => [236, 240, 245], 'Đen' => [38, 38, 46], 'Đỏ đô' => [128, 24, 40]];
 
@@ -119,6 +121,8 @@ class DemoSeeder extends Seeder
         [$customer, $kala, $cloth] = DB::transaction(function (): array {
             $this->account(self::ADMIN_EMAIL, 'Quản trị Kala', ['ADMIN']);
             $kala = Shop::query()->whereHas('owner', fn ($q) => $q->where('email', StorefrontDemoSeeder::OWNER_EMAIL))->firstOrFail();
+            // StorefrontDemoSeeder ghi "Hà Nội"; dùng tên đầy đủ như sổ địa chỉ, nếu không bộ lọc địa chỉ hiện hai dòng cho một thành phố.
+            Shop::query()->whereKey($kala->id)->where('address_province', 'Hà Nội')->update(['address_province' => self::PROVINCE]);
 
             $clothOwner = $this->account(self::CLOTH_OWNER_EMAIL, 'Chủ Xưởng Vải', ['CUSTOMER', 'SHOP_OWNER']);
             $cloth = $this->shop($clothOwner, 'Xưởng Vải Hà Nội', ShopStatus::Active);
@@ -169,7 +173,7 @@ class DemoSeeder extends Seeder
 
         $user->addresses()->forceCreate([
             'user_id' => $user->id, 'recipient_name' => $user->name, 'recipient_phone' => $phone,
-            'province_city' => 'Thành phố Hà Nội', 'province_code' => '01', 'ward' => 'Phường Cầu Giấy', 'ward_code' => '00166',
+            'province_city' => self::PROVINCE, 'province_code' => '01', 'ward' => 'Phường Cầu Giấy', 'ward_code' => '00166',
             'address_detail' => $detail, 'is_default' => true,
         ]);
     }
@@ -178,7 +182,7 @@ class DemoSeeder extends Seeder
     {
         return Shop::query()->firstWhere('owner_user_id', $owner->id) ?? Shop::query()->create([
             'owner_user_id' => $owner->id, 'shop_name' => $name, 'email' => $owner->email, 'phone' => '0987654321',
-            'address_province' => 'Thành phố Hà Nội', 'address_ward' => 'Phường Hoàn Kiếm', 'address_detail' => '12 Hàng Gai',
+            'address_province' => self::PROVINCE, 'address_ward' => 'Phường Hoàn Kiếm', 'address_detail' => '12 Hàng Gai',
             'address' => '12 Hàng Gai, Phường Hoàn Kiếm, Thành phố Hà Nội', 'status' => $status,
         ]);
     }

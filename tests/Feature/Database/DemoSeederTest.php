@@ -43,6 +43,7 @@ class DemoSeederTest extends TestCase
         }
 
         $this->assertSame(['ACTIVE' => 2, 'PENDING' => 1], DB::table('shops')->pluck('status')->countBy()->sortKeys()->all());
+        $this->assertSame(['Thành phố Hà Nội'], DB::table('shops')->distinct()->pluck('address_province')->all());
         $this->assertSame(['Áo khoác gió hai lớp'], DB::table('products')->where('status', 'PENDING')->pluck('name')->all());
         // Khách chính: đã giao (2 shop), đã hủy, đang giao, đã xác nhận, chờ xác nhận (2 shop); 4 khách đánh giá: mỗi người 2 phần đã giao.
         $statuses = DB::table('suborders')->pluck('status')->countBy()->sortKeys()->all();
@@ -139,7 +140,8 @@ class DemoSeederTest extends TestCase
     {
         $seen = 0;
         DB::listen(function ($query) use (&$seen, $table, $occurrence): void {
-            if (preg_match('/^insert (or ignore )?into "'.$table.'"/', $query->sql) === 1 && ++$seen === $occurrence) {
+            // SQLite: insert or ignore into "bảng"; MySQL: insert ignore into `bảng`.
+            if (preg_match('/^insert ((or )?ignore )?into ["`]'.$table.'["`]/', $query->sql) === 1 && ++$seen === $occurrence) {
                 throw new RuntimeException("Mất kết nối khi ghi $table");
             }
         });

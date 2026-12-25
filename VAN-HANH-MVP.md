@@ -32,6 +32,7 @@ php artisan db:seed --class=DemoSeeder      # dữ liệu demo đầy đủ, xem
 
 | Biến                                                         | Giá trị gợi ý                  | Vì sao                                                                                                                               |
 | ------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `APP_NAME`                                                   | `Kala`                         | Tên trên tiêu đề trang, sidebar và email. Đổi xong phải build lại giao diện (`npm run build`)                                        |
 | `APP_URL`                                                    | `http://localhost:8000`        | Đường dẫn trong email xác minh và đặt lại mật khẩu                                                                                   |
 | `APP_LOCALE`                                                 | `vi`                           | Thông báo lỗi tiếng Việt                                                                                                             |
 | `DB_CONNECTION`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | `mysql`, `ecommerce_db`, ...   | Mật khẩu database chỉ đặt trong `.env` của từng máy                                                                                  |
