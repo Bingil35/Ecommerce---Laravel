@@ -59,6 +59,7 @@ export function Pager({
     return (
         <div className="my-4 flex items-center gap-4">
             <button
+                type="button"
                 disabled={page <= 1}
                 className={action}
                 onClick={() => onPage(page - 1)}
@@ -69,6 +70,7 @@ export function Pager({
                 {page} / {last}
             </span>
             <button
+                type="button"
                 disabled={page >= last}
                 className={action}
                 onClick={() => onPage(page + 1)}

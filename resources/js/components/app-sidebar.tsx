@@ -70,6 +70,11 @@ export function AppSidebar() {
     items.push({ title: 'Đơn mua', href: '/orders', icon: Package });
     if (auth.roles.includes('SHOP_OWNER') || auth.roles.includes('ADMIN')) {
         items.push({
+            title: 'Flash Sale',
+            href: '/manage/flash-sales',
+            icon: TicketPercent,
+        });
+        items.push({
             title: 'Quản lý đơn hàng',
             href: '/manage/orders',
             icon: Package,
