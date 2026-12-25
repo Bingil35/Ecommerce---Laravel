@@ -197,6 +197,12 @@ export default function CartPage({ cart }: { cart: Cart }) {
                                         </dd>
                                     </div>
                                 </dl>
+                                <Link
+                                    href="/checkout"
+                                    className="block rounded bg-kala-blue px-4 py-2 text-center text-white"
+                                >
+                                    Tiến hành thanh toán
+                                </Link>
                                 <p className="text-xs leading-5 text-kala-muted">
                                     Chỉ tính các sản phẩm còn mua được. Giá, tồn
                                     kho và voucher được kiểm tra lại khi đặt
