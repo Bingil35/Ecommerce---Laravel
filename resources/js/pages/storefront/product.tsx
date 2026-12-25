@@ -1,4 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
+import { CustomerReviews } from '@/components/storefront/customer-reviews';
 import { ChevronRight, MapPin, Star, Store } from 'lucide-react';
 import { useState } from 'react';
 import { AddToCart } from '@/components/storefront/add-to-cart';
@@ -47,7 +48,13 @@ export default function ProductPage({ slug }: { slug: string }) {
                     />
                 ) : product ? (
                     // key: sang sản phẩm khác (ví dụ từ mục liên quan) thì chọn lại biến thể từ đầu.
-                    <ProductView key={product.id} product={product} />
+                    <>
+                        <ProductView key={product.id} product={product} />
+                        <CustomerReviews
+                            key={`reviews-${product.id}`}
+                            productId={product.id}
+                        />
+                    </>
                 ) : (
                     <ProductSkeleton />
                 )}
