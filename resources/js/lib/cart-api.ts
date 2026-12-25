@@ -42,6 +42,7 @@ export async function cartRequest<T>(
     url: string,
     method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
     body?: Record<string, unknown>,
+    extraHeaders?: Record<string, string>,
 ): Promise<T> {
     let response: Response;
 
@@ -50,6 +51,7 @@ export async function cartRequest<T>(
             method,
             credentials: 'same-origin',
             headers: {
+                ...extraHeaders,
                 Accept: 'application/json',
                 ...(method !== 'GET' ? { 'X-XSRF-TOKEN': csrfToken() } : {}),
                 ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -84,7 +86,7 @@ export async function cartRequest<T>(
         // 404/422 có thông báo tiếng Việt từ API; lỗi khác dùng câu chung, không lộ lỗi máy chủ.
         const message =
             Object.values(errors)[0] ??
-            (response.status === 404 && payload?.message
+            ([404, 409, 422].includes(response.status) && payload?.message
                 ? payload.message
                 : fallbackMessage(response.status));
 
