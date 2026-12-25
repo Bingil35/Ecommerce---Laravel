@@ -72,3 +72,4 @@ require __DIR__.'/customer-addresses.php';
 require __DIR__.'/customer-cart.php';
 require __DIR__.'/customer-wishlist.php';
 require __DIR__.'/orders.php';
+require __DIR__.'/flash-sales.php';
