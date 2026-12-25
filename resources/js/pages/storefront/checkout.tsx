@@ -1,6 +1,11 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { useRef, useState } from 'react';
-import { action, CommerceShell, field } from '@/components/commerce';
+import {
+    action,
+    CommerceShell,
+    field,
+    useCommerce,
+} from '@/components/commerce';
 import { cartRequest, errorMessage } from '@/lib/cart-api';
 import { formatPrice } from '@/lib/storefront';
 import type { Cart } from '@/types/cart';
@@ -40,6 +45,10 @@ export default function Checkout({
     addresses: Address[];
 }) {
     const [address, setAddress] = useState(addresses[0]?.id ?? '');
+    const [points, setPoints] = useState(0);
+    const balance = useCommerce<{ balance: number; available: number }>(
+        '/api/customer/kala-xu',
+    );
     const [coupons, setCoupons] = useState<Record<string, string>>({});
     const [quote, setQuote] = useState<Quote | null>(null);
     const [busy, setBusy] = useState(false);
@@ -56,6 +65,7 @@ export default function Checkout({
                 'POST',
                 {
                     addressId: address,
+                    points,
                     itemIds: items.map((item) => item.id),
                     couponIds: Object.fromEntries(
                         Object.entries(coupons).filter(([, id]) => id),
@@ -92,7 +102,10 @@ export default function Checkout({
         <>
             <Head title="Thanh toán" />
             <CommerceShell title="Thanh toán COD">
-                <div className="mx-auto max-w-2xl space-y-4 rounded-xl bg-white p-5">
+                <fieldset
+                    disabled={busy}
+                    className="mx-auto max-w-2xl space-y-4 rounded-xl bg-white p-5"
+                >
                     {addresses.length === 0 ? (
                         <Link
                             href="/account/addresses"
@@ -132,21 +145,20 @@ export default function Checkout({
                                     {item.productName} × {item.quantity}
                                 </p>
                             ))}
-                            <label className="block text-sm">
-                                Voucher shop (mã định danh từ danh sách bên
-                                dưới)
-                                <input
-                                    className={field}
-                                    value={coupons[shop.shop.id] ?? ''}
-                                    onChange={(event) => {
+                            {coupons[shop.shop.id] && (
+                                <button
+                                    className="text-sm text-kala-blue"
+                                    onClick={() => {
                                         setCoupons({
                                             ...coupons,
-                                            [shop.shop.id]: event.target.value,
+                                            [shop.shop.id]: '',
                                         });
                                         setQuote(null);
                                     }}
-                                />
-                            </label>
+                                >
+                                    Đã chọn voucher · Bỏ chọn
+                                </button>
+                            )}
                             <CouponOptions
                                 shopId={shop.shop.id}
                                 onSelect={(id) => {
@@ -159,6 +171,29 @@ export default function Checkout({
                             />
                         </section>
                     ))}
+                    <label className="block">
+                        Kala Xu muốn dùng ({balance.data?.available ?? 0} Xu khả
+                        dụng)
+                        <input
+                            className={field}
+                            type="number"
+                            min={0}
+                            max={balance.data?.available ?? 0}
+                            step={1}
+                            value={points}
+                            onChange={(event) => {
+                                setPoints(Number(event.target.value));
+                                setQuote(null);
+                            }}
+                        />
+                    </label>
+                    <p className="text-xs">
+                        1 Xu = 100đ. Tối đa 20% tiền hàng sau voucher shop.{' '}
+                        <Link className="text-kala-blue" href="/kala-xu">
+                            Xem lịch sử và quy tắc Xu
+                        </Link>
+                    </p>
+                    {balance.error && <p role="alert">{balance.error}</p>}
                     <p className="text-sm">
                         Thanh toán khi nhận hàng. Phí vận chuyển: 0đ.
                     </p>
@@ -192,6 +227,12 @@ export default function Checkout({
                                         Thanh toán shop:{' '}
                                         {formatPrice(shop.total)}
                                     </p>
+                                    <p>
+                                        Kala Xu: {shop.pointsUsed ?? 0} Xu · −
+                                        {formatPrice(
+                                            shop.pointsDiscount ?? '0.00',
+                                        )}
+                                    </p>
                                 </div>
                             ))}
                             <p className="text-xl font-bold">
@@ -213,7 +254,7 @@ export default function Checkout({
                             </button>
                         </section>
                     )}
-                </div>
+                </fieldset>
             </CommerceShell>
         </>
     );

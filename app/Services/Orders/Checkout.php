@@ -5,6 +5,7 @@ namespace App\Services\Orders;
 use App\Models\User;
 use App\Services\Catalog\ProductCatalog;
 use App\Services\Inventory\Stock;
+use App\Services\Points\KalaPoints;
 use App\Services\Vouchers\VoucherMoney as Money;
 use App\Services\Vouchers\VoucherRedemption;
 use Illuminate\Support\Facades\DB;
@@ -145,11 +146,37 @@ class Checkout
      */
     protected function quoteBenefits(User $buyer, array $shops, array $input): array
     {
+        $points = (int) ($input['points'] ?? 0);
+        $policy = config('kala');
+        $unit = (int) $policy['redeem_vnd_per_point'] * 100;
+        $caps = array_map(fn ($shop) => intdiv(intdiv(Money::cents($shop['total']) * (int) $policy['max_discount_percent'], 100), $unit), $shops);
+        if ($points > max(0, app(KalaPoints::class)->balance($buyer->id)) || $points > array_sum($caps)) {
+            throw ValidationException::withMessages(['points' => 'Xu vượt số dư hoặc hạn mức 20% tiền hàng sau voucher.']);
+        }
+        foreach ($shops as $index => &$shop) {
+            $used = min($points, $caps[$index]);
+            $points -= $used;
+            $shop['pointsUsed'] = $used;
+            $shop['pointsDiscount'] = Money::decimal($used * $unit);
+            $shop['pointsPolicy'] = $policy;
+            $shop['total'] = Money::decimal(Money::cents($shop['total']) - $used * $unit);
+        }
+        unset($shop);
+
         return $shops;
     }
 
     /** @param array<string, mixed> $shop */
-    protected function applyBenefits(User $buyer, string $suborder, array $shop): void {}
+    protected function applyBenefits(User $buyer, string $suborder, array $shop): void
+    {
+        $points = $shop['pointsUsed'];
+        if (! is_int($points) || $points < 0) {
+            throw new \LogicException('Checkout points must be a nonnegative integer.');
+        }
+        app(KalaPoints::class)->record($buyer->id, -$points, 'REDEEM', $suborder, 'Dùng Xu cho đơn '.$suborder);
+        DB::table('suborders')->where('id', $suborder)->update(['points_used' => $shop['pointsUsed'], 'points_discount' => $shop['pointsDiscount'],
+            'points_policy' => json_encode($shop['pointsPolicy'], JSON_THROW_ON_ERROR)]);
+    }
 
     /** @param array<string, mixed> $quote */
     private function fingerprint(array $quote): string
