@@ -1,7 +1,9 @@
 <?php
 
 use App\Models\User;
+use App\Services\FlashSales\Campaigns;
 use App\Services\Orders\Checkout;
+use App\Services\Orders\CustomerReviews;
 use App\Services\Orders\OrderLifecycle;
 use App\Services\Points\KalaPoints;
 use Illuminate\Contracts\Console\Kernel;
@@ -28,8 +30,15 @@ try {
         app(Checkout::class)->place($buyer, $input['quote'], $input['key']);
     } elseif ($input['task'] === 'cancel') {
         app(OrderLifecycle::class)->transition($buyer, $input['suborder'], 'CANCELLED');
+    } elseif ($input['task'] === 'approve') {
+        app(Campaigns::class)->decide($buyer, $input['campaign'], 'submit', 1, null);
+    } elseif ($input['task'] === 'review') {
+        app(CustomerReviews::class)->moderate($buyer, $input['review'], 'APPROVED', null);
     }
     echo json_encode(['result' => 'accepted'], JSON_THROW_ON_ERROR);
 } catch (ValidationException|HttpExceptionInterface $exception) {
     echo json_encode(['result' => 'rejected'], JSON_THROW_ON_ERROR);
+} catch (Throwable $exception) {
+    fwrite(STDERR, $exception::class.': '.$exception->getMessage());
+    exit(1);
 }

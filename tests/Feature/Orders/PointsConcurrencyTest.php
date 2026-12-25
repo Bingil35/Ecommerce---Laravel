@@ -63,8 +63,11 @@ class PointsConcurrencyTest extends TestCase
             foreach ($jobs as $index => $job) {
                 $ready[] = $path = $database.'.ready-'.$index;
                 $input = $job + ['ready' => $path, 'start' => $start];
+                $connection = DB::connection()->getConfig();
                 $process = new Process([PHP_BINARY, base_path('tests/Support/commerce-worker.php'), json_encode($input, JSON_THROW_ON_ERROR)], base_path(), [
-                    'APP_ENV' => 'testing', 'APP_KEY' => 'base64:'.base64_encode(str_repeat('c', 32)), 'DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => $database, 'DB_URL' => '',
+                    'APP_ENV' => 'testing', 'APP_KEY' => 'base64:'.base64_encode(str_repeat('c', 32)), 'DB_CONNECTION' => DB::getDriverName(), 'DB_DATABASE' => $database, 'DB_URL' => '',
+                    'DB_HOST' => $connection['host'] ?? '127.0.0.1', 'DB_PORT' => (string) ($connection['port'] ?? '3306'),
+                    'DB_USERNAME' => $connection['username'] ?? '', 'DB_PASSWORD' => $connection['password'] ?? '',
                     'DB_BUSY_TIMEOUT' => '10000', 'CACHE_STORE' => 'array', 'SESSION_DRIVER' => 'array', 'QUEUE_CONNECTION' => 'sync', 'MAIL_MAILER' => 'array',
                 ], timeout: 30);
                 $process->start();
@@ -83,6 +86,7 @@ class PointsConcurrencyTest extends TestCase
             foreach ($processes as $process) {
                 $process->wait();
                 $this->assertTrue($process->isSuccessful(), $process->getErrorOutput().$process->getOutput());
+                $this->assertJson($process->getOutput(), $process->getErrorOutput().$process->getOutput());
                 $outcomes[] = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR)['result'];
             }
             sort($outcomes);
