@@ -1,11 +1,14 @@
 <?php
 
+use App\Http\Controllers\KalaPointsController;
 use App\Http\Controllers\OrdersController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('api/public/products/{product}/reviews', [OrdersController::class, 'publicReviews'])->whereUuid('product')->middleware('throttle:120,1');
 Route::middleware(['auth', 'active', 'verified'])->group(function (): void {
     Route::middleware('role:CUSTOMER')->group(function (): void {
+        Route::inertia('kala-xu', 'storefront/kala-points');
+        Route::get('api/customer/kala-xu', [KalaPointsController::class, 'show']);
         Route::get('checkout', [OrdersController::class, 'checkoutPage']);
         Route::get('orders', [OrdersController::class, 'page']);
         Route::get('api/customer/orders', [OrdersController::class, 'index']);

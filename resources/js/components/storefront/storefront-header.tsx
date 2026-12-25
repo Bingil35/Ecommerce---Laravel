@@ -174,6 +174,9 @@ export function StorefrontHeader() {
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-56">
                                 <DropdownMenuItem asChild>
+                                    <Link href="/kala-xu">Kala Xu</Link>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem asChild>
                                     <Link href="/orders">Đơn mua của tôi</Link>
                                 </DropdownMenuItem>
                                 {isAdmin && (
