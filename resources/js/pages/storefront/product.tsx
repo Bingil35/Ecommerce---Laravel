@@ -1,5 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 import { CustomerReviews } from '@/components/storefront/customer-reviews';
+import { OfferStatus } from '@/components/storefront/flash-sales';
 import { ChevronRight, MapPin, Star, Store } from 'lucide-react';
 import { useState } from 'react';
 import { AddToCart } from '@/components/storefront/add-to-cart';
@@ -72,10 +73,16 @@ function ProductView({ product }: { product: PublicProductDetail }) {
     const [mediaId, setMediaId] = useState<string | null>(
         variant?.mediaId ?? null,
     );
-    const price = variant?.price ?? product.price;
-    const comparePrice = variant ? variant.comparePrice : product.comparePrice;
+    const price =
+        variant?.flashSale?.salePrice ?? variant?.price ?? product.price;
+    const comparePrice =
+        variant?.flashSale?.originalPrice ??
+        (variant ? variant.comparePrice : product.comparePrice);
     const discount = price ? discountPercent(price, comparePrice) : null;
-    const stock = variant?.availableStock ?? 0;
+    const stock = Math.min(
+        variant?.availableStock ?? 0,
+        variant?.flashSale?.purchasableQuantity ?? Number.MAX_SAFE_INTEGER,
+    );
     const lastCategory = product.categoryTrail.at(-1);
     // Sản phẩm cũ hoặc dữ liệu mẫu có thể chỉ có ảnh đại diện mà chưa có media.
     const media =
@@ -246,7 +253,25 @@ function ProductView({ product }: { product: PublicProductDetail }) {
                         />
                     )}
 
-                    <AddToCart key={variant?.id ?? 'none'} variant={variant} />
+                    {variant?.flashSale && (
+                        <div className="rounded-xl bg-rose-50 p-4">
+                            <h2 className="font-bold text-rose-700">
+                                Flash Sale
+                            </h2>
+                            <OfferStatus
+                                offer={variant.flashSale}
+                                onEnd={() => window.location.reload()}
+                            />
+                        </div>
+                    )}
+                    <AddToCart
+                        key={variant?.id ?? 'none'}
+                        variant={
+                            variant
+                                ? { ...variant, availableStock: stock }
+                                : undefined
+                        }
+                    />
 
                     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-t border-kala-field-border/70 pt-4 text-sm">
                         <dt className="text-kala-muted">Danh mục</dt>

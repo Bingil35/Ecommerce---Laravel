@@ -2,6 +2,7 @@
 export type CartIssue = 'UNAVAILABLE' | 'OUT_OF_STOCK' | 'INSUFFICIENT_STOCK';
 
 export type CartItem = {
+    flashSale?: import('./flash-sale').FlashOffer;
     id: string;
     variantId: string;
     productId: string;

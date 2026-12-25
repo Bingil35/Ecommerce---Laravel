@@ -79,6 +79,7 @@ export type PublicPage<T> = {
 
 /** /api/public/products/{slug} (App\Services\Storefront\ProductDetail), SCRUM-79. */
 export type PublicProductVariant = {
+    flashSale?: import('./flash-sale').FlashOffer;
     id: string;
     sku: string;
     price: string;

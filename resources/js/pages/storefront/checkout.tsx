@@ -53,6 +53,13 @@ export default function Checkout({
     const [quote, setQuote] = useState<Quote | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [selected, setSelected] = useState(() =>
+        cart.shops
+            .flatMap((shop) => shop.items)
+            .filter((item) => item.purchasable)
+            .slice(0, 100)
+            .map((item) => item.id),
+    );
     const key = useRef('');
     const items = cart.shops.flatMap((shop) => shop.items);
     const calculate = async () => {
@@ -66,7 +73,7 @@ export default function Checkout({
                 {
                     addressId: address,
                     points,
-                    itemIds: items.map((item) => item.id),
+                    itemIds: selected,
                     couponIds: Object.fromEntries(
                         Object.entries(coupons).filter(([, id]) => id),
                     ),
@@ -141,9 +148,39 @@ export default function Checkout({
                         >
                             <h2 className="font-semibold">{shop.shop.name}</h2>
                             {shop.items.map((item) => (
-                                <p key={item.id}>
-                                    {item.productName} × {item.quantity}
-                                </p>
+                                <label
+                                    key={item.id}
+                                    className="flex items-start gap-2"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={selected.includes(item.id)}
+                                        disabled={
+                                            !item.purchasable ||
+                                            (!selected.includes(item.id) &&
+                                                selected.length >= 100)
+                                        }
+                                        onChange={(event) => {
+                                            setSelected((current) =>
+                                                event.target.checked
+                                                    ? [...current, item.id]
+                                                    : current.filter(
+                                                          (id) =>
+                                                              id !== item.id,
+                                                      ),
+                                            );
+                                            setQuote(null);
+                                        }}
+                                    />
+                                    <span>
+                                        {item.productName} × {item.quantity}
+                                        {!item.purchasable && (
+                                            <span className="block text-sm text-red-700">
+                                                {item.issueMessage}
+                                            </span>
+                                        )}
+                                    </span>
+                                </label>
                             ))}
                             {coupons[shop.shop.id] && (
                                 <button
@@ -204,7 +241,12 @@ export default function Checkout({
                     )}
                     <button
                         className={action}
-                        disabled={busy || !address || items.length === 0}
+                        disabled={
+                            busy ||
+                            !address ||
+                            selected.length === 0 ||
+                            items.length === 0
+                        }
                         onClick={() => void calculate()}
                     >
                         {busy ? 'Đang xử lý…' : 'Tính lại giá và ưu đãi'}
