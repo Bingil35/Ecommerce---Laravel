@@ -8,6 +8,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 use stdClass;
 
 class Stock
@@ -44,6 +45,48 @@ class Stock
             'checkout',
             'Giữ hàng khi đặt đơn.',
         );
+    }
+
+    /** Trả lại hàng đang giữ khi đơn bị hủy (SCRUM-95). */
+    public function releaseReservation(string $variant, int $quantity, User $actor, string $reason): void
+    {
+        $this->settle($variant, $quantity, $actor, false, 'cancel', $reason);
+    }
+
+    /** Giao thành công: trừ hẳn tồn và số đang giữ, cộng số đã bán (SCRUM-95). */
+    public function fulfillReservation(string $variant, int $quantity, User $actor, string $reason): void
+    {
+        $this->settle($variant, $quantity, $actor, true, 'sale', $reason);
+    }
+
+    /**
+     * Giảm số đang giữ của một đơn đã đặt; khi giao thành công thì trừ luôn tồn và cộng đã bán.
+     * Ghi có điều kiện trong một câu UPDATE như change(): không bao giờ làm số âm.
+     */
+    private function settle(string $variant, int $quantity, User $actor, bool $sold, string $type, string $reason): void
+    {
+        if ($quantity < 1 || $quantity > self::MAX_QUANTITY) {
+            throw ValidationException::withMessages(['quantity' => 'Số lượng không hợp lệ.']);
+        }
+
+        DB::transaction(function () use ($variant, $quantity, $actor, $sold, $type, $reason): void {
+            $write = DB::table('inventories')->where('variant_id', $variant)->where('reserved_quantity', '>=', $quantity);
+            $updated = $sold
+                ? $write->where('quantity', '>=', $quantity)
+                    ->decrementEach(['reserved_quantity' => $quantity, 'quantity' => $quantity], ['updated_at' => now()])
+                : $write->decrement('reserved_quantity', $quantity, ['updated_at' => now()]);
+
+            if ($updated !== 1) {
+                throw new RuntimeException('Tồn kho đang giữ không khớp với đơn hàng.');
+            }
+            if ($sold) {
+                DB::table('inventories')->where('variant_id', $variant)->increment('sold_quantity', $quantity);
+            }
+
+            $row = DB::table('inventories')->where('variant_id', $variant)->lockForUpdate()->first();
+            abort_if($row === null, 404);
+            $this->record($row, $actor, $type, $reason, $sold ? -$quantity : 0, -$quantity);
+        }, 5);
     }
 
     /** @param array{low_stock_threshold?: int|null} $settings */
