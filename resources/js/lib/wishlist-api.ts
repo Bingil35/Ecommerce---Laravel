@@ -1,5 +1,6 @@
 import { router } from '@inertiajs/react';
 import { cartRequest } from '@/lib/cart-api';
+import { normalizePrice } from '@/lib/price-input';
 import { withQuery } from '@/lib/product-search';
 import { clear, index, status } from '@/routes/api/customer/wishlist';
 import { destroy, store } from '@/routes/api/customer/wishlist/items';
@@ -83,29 +84,6 @@ export function parseWishlistQuery(url: string): WishlistQuery {
         inStock: params.get('inStock') === '1',
         page: Number.isInteger(page) && page > 1 ? page : 1,
     };
-}
-
-/**
- * Chuẩn hóa giá người dùng nhập về dạng thập phân thường mà URL và API dùng: '199500' giữ nguyên,
- * '1e5' thành '100000', chuỗi rỗng là không lọc. Trả về null khi không phải một giá hợp lệ (âm, không
- * phải số, hoặc quá lớn để viết không cần số mũ), để nơi gọi báo lỗi thay vì âm thầm bỏ.
- */
-export function normalizePrice(input: string): string | null {
-    const value = input.trim();
-    if (value === '' || /^\d+(\.\d+)?$/.test(value)) {
-        return value;
-    }
-    // Chỉ nhận số thập phân có thể kèm số mũ (như ô số của trình duyệt), không nhận '0x10' hay '-1'.
-    if (!/^(\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(value)) {
-        return null;
-    }
-    const number = Number(value);
-    if (!Number.isFinite(number)) {
-        return null;
-    }
-    const plain = String(number);
-
-    return /^\d+(\.\d+)?$/.test(plain) ? plain : null;
 }
 
 /** Query string của trang (forApi = false) hoặc của API; bỏ các giá trị mặc định cho URL gọn. */

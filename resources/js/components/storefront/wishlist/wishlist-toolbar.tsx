@@ -2,12 +2,14 @@ import { ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
-import { cn } from '@/lib/utils';
 import {
-    activeWishlistFilters,
+    comparePrices,
+    MAX_PRICE_FRACTION_DIGITS,
+    MAX_PRICE_INTEGER_DIGITS,
     normalizePrice,
-    WISHLIST_SORTS,
-} from '@/lib/wishlist-api';
+} from '@/lib/price-input';
+import { cn } from '@/lib/utils';
+import { activeWishlistFilters, WISHLIST_SORTS } from '@/lib/wishlist-api';
 import type { WishlistQuery, WishlistSort } from '@/lib/wishlist-api';
 
 const SEARCH_DEBOUNCE_MS = 400;
@@ -224,15 +226,18 @@ function FilterPopover({
 
             return input instanceof HTMLInputElement && input.validity.badInput;
         });
-        // Chuẩn hóa trước khi ghi vào URL: '1e5' thành '100000', để bộ đọc URL không bỏ mất.
+        // Chuẩn hóa chính xác trước khi ghi vào URL ('1e5' thành '100000'); không biểu diễn chính xác được
+        // trong phạm vi hỗ trợ (như '1e-999') thì báo lỗi, không làm tròn rồi áp dụng.
         const from = normalizePrice(draft.priceFrom);
         const to = normalizePrice(draft.priceTo);
         if (unreadable || from === null || to === null) {
-            setLocalError('Vui lòng nhập giá là số không âm, ví dụ 199500.');
+            setLocalError(
+                `Giá phải là số không âm (ví dụ 199500), tối đa ${MAX_PRICE_INTEGER_DIGITS} chữ số phần nguyên và ${MAX_PRICE_FRACTION_DIGITS} chữ số thập phân.`,
+            );
 
             return;
         }
-        if (from !== '' && to !== '' && Number(from) > Number(to)) {
+        if (from !== '' && to !== '' && comparePrices(from, to) > 0) {
             setLocalError('Giá đến phải lớn hơn hoặc bằng giá từ.');
 
             return;
