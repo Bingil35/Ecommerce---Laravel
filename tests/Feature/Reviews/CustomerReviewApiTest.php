@@ -138,7 +138,7 @@ class CustomerReviewApiTest extends TestCase
         // Chưa có câu đọc nào trước các khóa: MySQL chụp dữ liệu từ câu đọc đầu tiên, đọc sớm thì tính thiếu đánh giá.
         $locks = array_slice($queries, 0, 4);
         $this->assertSame([
-            'select "id" from "users" where "id" = ? limit 1',
+            'select "id" from "users" where "id" in (?, ?) order by "id" asc',
             'select "owner_user_id" from "shops" where "id" = ? limit 1',
             'select "id" from "products" where "id" = ? limit 1',
             'select "id" from "product_variants" where "id" = ? limit 1',
@@ -153,8 +153,9 @@ class CustomerReviewApiTest extends TestCase
         $queries = $this->transactionQueries(fn () => $this->actingAs($this->owner)
             ->postJson("/api/shop-owner/reviews/$review/reply", ['content' => 'Cảm ơn bạn!'])->assertOk());
 
-        $this->assertSame('select "id" from "shops" where "id" = ? limit 1', $queries[0]);
-        $this->assertStringContainsString('from "productreviews" as "r" inner join "products" as "p"', $queries[1]);
+        $this->assertSame('select "id" from "users" where "id" in (?) order by "id" asc', $queries[0]);
+        $this->assertSame('select "id" from "shops" where "id" = ? limit 1', $queries[1]);
+        $this->assertStringContainsString('from "productreviews" as "r" inner join "products" as "p"', $queries[2]);
     }
 
     public function test_a_star_only_review_is_allowed(): void

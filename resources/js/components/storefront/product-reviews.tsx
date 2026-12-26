@@ -1,6 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Store, ThumbsUp } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { formatDateTime } from '@/components/storefront/order-status-badge';
@@ -25,6 +25,26 @@ export function ProductReviews({ slug }: { slug: string }) {
     const { auth } = usePage().props;
     const signedIn = Boolean(auth.user);
     const canLike = signedIn && auth.roles.includes('CUSTOMER');
+
+    return (
+        <ProductReviewList
+            key={`${slug}:${auth.user?.id ?? 'guest'}:${canLike}`}
+            slug={slug}
+            signedIn={signedIn}
+            canLike={canLike}
+        />
+    );
+}
+
+function ProductReviewList({
+    slug,
+    signedIn,
+    canLike,
+}: {
+    slug: string;
+    signedIn: boolean;
+    canLike: boolean;
+}) {
     const [rating, setRating] = useState<number | null>(null);
     const [sort, setSort] = useState<ReviewSort>('newest');
     const [page, setPage] = useState(1);
@@ -46,12 +66,16 @@ export function ProductReviews({ slug }: { slug: string }) {
     const ids = result.data?.items.map((review) => review.id) ?? [];
     const idsKey = ids.join(',');
 
-    // Trạng thái thích của khách cho các đánh giá đang hiện; thao tác thích sau đó ghi đè theo phản hồi API.
-    const [liked, setLiked] = useState<string[]>([]);
+    const [likesAttempt, setLikesAttempt] = useState(0);
+    const likesKey = `${likesAttempt}:${idsKey}`;
+    const [likesResult, setLikesResult] = useState<
+        { key: string; liked: string[] } | { key: string; error: string } | null
+    >(null);
     const [overrides, setOverrides] = useState<Record<string, ReviewLikeState>>(
         {},
     );
-    const [busy, setBusy] = useState<string | null>(null);
+    const [savingLike, setSavingLike] = useState(false);
+    const likeInFlight = useRef(false);
 
     useEffect(() => {
         if (!canLike || idsKey === '') {
@@ -64,28 +88,42 @@ export function ProductReviews({ slug }: { slug: string }) {
         ).then(
             (state) => {
                 if (active) {
-                    setLiked(state.liked);
+                    setLikesResult({ key: likesKey, liked: state.liked });
                 }
             },
-            () => undefined,
+            (caught: unknown) => {
+                if (active) {
+                    setLikesResult({
+                        key: likesKey,
+                        error: errorMessage(caught),
+                    });
+                }
+            },
         );
 
         return () => {
             active = false;
         };
-    }, [canLike, idsKey]);
+    }, [canLike, idsKey, likesKey]);
 
-    const likeState = (review: ProductReview): ReviewLikeState =>
-        overrides[review.id] ?? {
-            liked: liked.includes(review.id),
-            likes: review.likes,
-        };
+    const currentLikes =
+        idsKey !== '' && likesResult?.key === likesKey ? likesResult : null;
+    const loadedLikes =
+        currentLikes && 'liked' in currentLikes ? currentLikes.liked : null;
+    const likeError =
+        currentLikes && 'error' in currentLikes ? currentLikes.error : null;
 
     const toggleLike = async (review: ProductReview) => {
-        const current = likeState(review);
-        setBusy(review.id);
+        if (!canLike || loadedLikes === null || likeInFlight.current) {
+            return;
+        }
+
+        const liked =
+            overrides[review.id]?.liked ?? loadedLikes.includes(review.id);
+        likeInFlight.current = true;
+        setSavingLike(true);
         try {
-            const next = current.liked
+            const next = liked
                 ? await cartRequest<ReviewLikeState>(
                       unlike.url(review.id),
                       'DELETE',
@@ -97,8 +135,17 @@ export function ProductReviews({ slug }: { slug: string }) {
             setOverrides((all) => ({ ...all, [review.id]: next }));
         } catch (caught) {
             toast.error(errorMessage(caught));
+            // A lost response can hide a successful write: read back before allowing another toggle.
+            setOverrides((all) => {
+                const remaining = { ...all };
+                delete remaining[review.id];
+                return remaining;
+            });
+            setLikesAttempt((previous) => previous + 1);
+            result.retry();
         } finally {
-            setBusy(null);
+            likeInFlight.current = false;
+            setSavingLike(false);
         }
     };
 
@@ -140,6 +187,24 @@ export function ProductReviews({ slug }: { slug: string }) {
                         className="rounded-full border border-kala-blue bg-white px-3 py-1 text-kala-blue hover:bg-kala-panel"
                     >
                         Thử lại
+                    </button>
+                </div>
+            )}
+
+            {canLike && likeError && (
+                <div
+                    role="alert"
+                    className="flex flex-wrap items-center gap-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600"
+                >
+                    Không tải được trạng thái hữu ích. {likeError}
+                    <button
+                        type="button"
+                        onClick={() =>
+                            setLikesAttempt((previous) => previous + 1)
+                        }
+                        className="rounded-full border border-kala-blue bg-white px-3 py-1 text-kala-blue hover:bg-kala-panel"
+                    >
+                        Thử lại trạng thái hữu ích
                     </button>
                 </div>
             )}
@@ -220,8 +285,20 @@ export function ProductReviews({ slug }: { slug: string }) {
                                     <ReviewItem
                                         key={review.id}
                                         review={review}
-                                        state={likeState(review)}
-                                        busy={busy === review.id}
+                                        liked={
+                                            loadedLikes === null
+                                                ? undefined
+                                                : (overrides[review.id]
+                                                      ?.liked ??
+                                                  loadedLikes.includes(
+                                                      review.id,
+                                                  ))
+                                        }
+                                        likes={
+                                            overrides[review.id]?.likes ??
+                                            review.likes
+                                        }
+                                        saving={savingLike}
                                         canLike={canLike}
                                         signedIn={signedIn}
                                         onLike={() => void toggleLike(review)}
@@ -333,22 +410,24 @@ function Summary({
 
 function ReviewItem({
     review,
-    state,
-    busy,
+    liked,
+    likes,
+    saving,
     canLike,
     signedIn,
     onLike,
 }: {
     review: ProductReview;
-    state: ReviewLikeState;
-    busy: boolean;
+    liked: boolean | undefined;
+    likes: number;
+    saving: boolean;
     canLike: boolean;
     signedIn: boolean;
     onLike: () => void;
 }) {
     const likeClass = cn(
         'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-kala-blue',
-        state.liked
+        liked
             ? 'border-kala-blue bg-kala-panel text-kala-blue'
             : 'border-kala-field-border text-kala-muted hover:text-kala-blue',
     );
@@ -356,9 +435,9 @@ function ReviewItem({
         <>
             <ThumbsUp
                 aria-hidden="true"
-                className={cn('size-3.5', state.liked && 'fill-current')}
+                className={cn('size-3.5', liked && 'fill-current')}
             />
-            Hữu ích{state.likes > 0 ? ` (${formatNumber(state.likes)})` : ''}
+            Hữu ích{likes > 0 ? ` (${formatNumber(likes)})` : ''}
         </>
     );
 
@@ -403,8 +482,8 @@ function ReviewItem({
                 {canLike ? (
                     <button
                         type="button"
-                        aria-pressed={state.liked}
-                        disabled={busy}
+                        aria-pressed={liked}
+                        disabled={liked === undefined || saving}
                         onClick={onLike}
                         className={cn(likeClass, 'disabled:opacity-60')}
                     >

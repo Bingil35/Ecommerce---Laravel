@@ -91,6 +91,8 @@ class ProductReviews
     {
         $target = $this->ratingTarget($variantId);
         $reviewId = DB::transaction(function () use ($user, $target, $suborderId, $variantId, $rating, $content): string {
+            // Khóa cả hai tài khoản được tham chiếu trước shop, kể cả khi khách đang xóa tài khoản.
+            $this->lockReviewUsers([$user->id, $target?->owner_user_id]);
             $this->lockForReview($target, $variantId);
 
             $line = DB::table('orderdetails as d')
@@ -194,11 +196,16 @@ class ProductReviews
      */
     public function reply(Shop $shop, string $reviewId, string $content): array
     {
-        DB::transaction(function () use ($shop, $reviewId, $content): void {
-            // Shop trước, rồi mới tới đánh giá và sản phẩm: cùng thứ tự khóa với lưu sản phẩm và gửi đánh giá.
+        abort_unless(Str::isUuid($reviewId), 404, 'Không tìm thấy đánh giá của shop.');
+        $reviewQuery = DB::table('productreviews as r')->join('products as p', 'p.id', '=', 'r.product_id')
+            ->where('r.id', $reviewId)->where('p.shop_id', $shop->id);
+        $target = (clone $reviewQuery)->first(['r.user_id']);
+        abort_if($target === null, 404, 'Không tìm thấy đánh giá của shop.');
+
+        DB::transaction(function () use ($shop, $reviewId, $content, $reviewQuery, $target): void {
+            $this->lockReviewUsers([$target->user_id]);
             DB::table('shops')->where('id', $shop->id)->lockForUpdate()->first(['id']);
-            $review = ! Str::isUuid($reviewId) ? null : DB::table('productreviews as r')->join('products as p', 'p.id', '=', 'r.product_id')
-                ->where('r.id', $reviewId)->where('p.shop_id', $shop->id)->lockForUpdate()->first(['r.id', 'r.user_id', 'p.name']);
+            $review = (clone $reviewQuery)->lockForUpdate()->first(['r.user_id', 'p.name']);
             abort_if($review === null, 404, 'Không tìm thấy đánh giá của shop.');
 
             $replied = fn () => ValidationException::withMessages(['content' => 'Đánh giá này đã được trả lời.']);
@@ -357,22 +364,27 @@ class ProductReviews
     }
 
     /**
-     * Khóa trước mọi câu đọc thường trong giao dịch: tài khoản chủ shop (chia sẻ) -> shop -> sản phẩm -> biến thể.
+     * Khóa chia sẻ trước shop để ghi khóa ngoại không chờ giao dịch quản trị, nhập danh mục hoặc xóa tài khoản.
+     * Các luồng đánh giá vẫn dùng khóa chia sẻ tương thích với nhau; ràng buộc duy nhất ngăn gửi trùng.
      *
-     * - Nhập danh mục và quản trị khóa chủ shop trước shop. Lấy khóa chia sẻ sớm để lúc ghi thông báo không chờ khóa ngoại
-     *   trong khi đang giữ shop. Khóa chia sẻ vẫn tương thích với khóa ngoại khi chủ shop lưu sản phẩm.
-     * - Các đánh giá của một shop chạy lần lượt. Câu đọc đầu tiên (MySQL chụp dữ liệu của giao dịch từ đó) chỉ chạy sau khi
-     *   đã khóa shop, nên điểm tính lại luôn thấy đủ các đánh giá đã commit trước đó.
-     * - Không khóa độc quyền tài khoản khách: luồng trả lời giữ khóa shop khi ghi thông báo có khóa ngoại đến khách.
-     *   Ràng buộc duy nhất của productreviews ngăn gửi trùng.
+     * @param  list<int|null>  $ids
+     */
+    private function lockReviewUsers(array $ids): void
+    {
+        $ids = array_filter($ids, fn (?int $id) => $id !== null);
+        if ($ids !== []) {
+            DB::table('users')->whereIn('id', $ids)->orderBy('id')->sharedLock()->get(['id']);
+        }
+    }
+
+    /**
+     * Giữ thứ tự shop -> sản phẩm -> biến thể giống luồng lưu sản phẩm.
+     * Trên MySQL, câu đọc thường đầu tiên phải diễn ra sau khóa shop để tính điểm từ dữ liệu mới nhất.
      */
     private function lockForReview(?stdClass $target, string $variantId): void
     {
         if ($target === null) {
             return;
-        }
-        if ($target->owner_user_id !== null) {
-            DB::table('users')->where('id', $target->owner_user_id)->sharedLock()->first(['id']);
         }
         if ($target->shop_id !== null) {
             $shop = DB::table('shops')->where('id', $target->shop_id)->lockForUpdate()->first(['owner_user_id']);

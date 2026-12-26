@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Admin\AccountShopManagement;
 use App\Services\Catalog\ProductManagement;
 use App\Services\Reviews\ProductReviews;
+use App\Services\ShopFollow\ShopFollows;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -14,8 +15,7 @@ use Tests\Feature\Reviews\Concerns\BuildsReviews;
 use Tests\TestCase;
 
 /**
- * Khách gửi đánh giá trong lúc lưu sản phẩm, trả lời đánh giá cũ hoặc đổi trạng thái shop.
- * Hai tiến trình dùng hai kết nối và đều phải thành công ngay lần đầu, không deadlock.
+ * Kiểm tra hai kết nối không deadlock khi đánh giá chạy cùng quản lý shop hoặc xóa tài khoản.
  *
  * Deadlock do khóa dòng chỉ xảy ra trên MySQL/MariaDB, nên test chỉ chạy khi đặt TEST_MYSQL_DATABASE trỏ tới một
  * database dành riêng cho test: database này bị migrate:fresh. Có thể đặt thêm TEST_MYSQL_HOST, TEST_MYSQL_PORT,
@@ -31,11 +31,13 @@ class ReviewProductSaveConcurrencyTest extends TestCase
             'lưu sản phẩm' => ['save'],
             'trả lời cùng khách' => ['reply'],
             'đổi trạng thái shop' => ['moderate'],
+            'xóa tài khoản đang gửi đánh giá' => ['delete-while-reviewing'],
+            'xóa tài khoản đang được trả lời' => ['delete-while-replying'],
         ];
     }
 
     #[DataProvider('concurrentActions')]
-    public function test_writing_a_review_does_not_deadlock_with_shop_actions(string $action): void
+    public function test_review_writes_do_not_deadlock_with_concurrent_actions(string $action): void
     {
         $database = (string) getenv('TEST_MYSQL_DATABASE');
         if ($database === '') {
@@ -73,9 +75,14 @@ class ReviewProductSaveConcurrencyTest extends TestCase
             $variant = (string) DB::table('product_variants')->where('product_id', $product)->value('id');
             $suborder = $this->deliveredPurchase($buyer, $variant);
             $oldReviewId = null;
-            if ($action === 'reply') {
+            $deleting = str_starts_with($action, 'delete-');
+            $replyWhileDeleting = $action === 'delete-while-replying';
+            if ($action === 'reply' || $replyWhileDeleting) {
                 $oldOrder = $this->deliveredPurchase($buyer, $variant);
                 $oldReviewId = app(ProductReviews::class)->create($buyer, $oldOrder, $variant, 2, null)['id'];
+            }
+            if ($deleting) {
+                app(ShopFollows::class)->follow($buyer, $shop->id);
             }
             // Lần lưu chạy cùng lúc với đánh giá: đổi tên, thêm phân loại "Đen". Luồng này khóa shop, sản phẩm, biến thể
             // rồi ghi lịch sử kho cho biến thể mới.
@@ -96,8 +103,10 @@ class ReviewProductSaveConcurrencyTest extends TestCase
                 $version = app(AccountShopManagement::class)->shopData($shop)['version'];
             }
             foreach ([
-                ['action' => 'review', 'user' => $buyer->id, 'suborder' => $suborder, 'variant' => $variant],
-                ['action' => $action, 'user' => $actor->id, 'shop' => $shop->id, 'product' => $product,
+                $replyWhileDeleting
+                    ? ['action' => 'reply', 'user' => $owner->id, 'shop' => $shop->id, 'review' => $oldReviewId]
+                    : ['action' => 'review', 'user' => $buyer->id, 'suborder' => $suborder, 'variant' => $variant],
+                ['action' => $deleting ? 'delete' : $action, 'user' => $deleting ? $buyer->id : $actor->id, 'shop' => $shop->id, 'product' => $product,
                     'data' => $data, 'review' => $oldReviewId, 'version' => $version],
             ] as $index => $input) {
                 $input += ['database' => $database, 'ready' => $ready[$index], 'start' => $start,
@@ -118,16 +127,26 @@ class ReviewProductSaveConcurrencyTest extends TestCase
             }
             file_put_contents($start, 'start');
 
-            foreach ($processes as $process) {
+            $reviewWasCreated = true;
+            foreach ($processes as $index => $process) {
                 $process->wait();
                 $this->assertTrue($process->isSuccessful(), $process->getErrorOutput().$process->getOutput());
-                $this->assertSame(['ok' => true, 'attempts' => 1], json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR));
+                $outcome = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+                if ($index === 0 && $action === 'delete-while-reviewing' && ! $outcome['ok']) {
+                    // Nếu xóa thắng, đơn không còn thuộc tài khoản đã xóa: không được tạo đánh giá.
+                    $this->assertSame([404, 1], [$outcome['status'], $outcome['attempts']], $process->getOutput());
+                    $reviewWasCreated = false;
+                } else {
+                    $this->assertSame(['ok' => true, 'attempts' => 1], $outcome, $process->getOutput());
+                }
             }
             $row = DB::table('products')->where('id', $product)->first(['name', 'rating_average', 'rating_count']);
             $expected = match ($action) {
                 'save' => ['Ly gốm men', 4.0, 1],
                 'reply' => ['Ly gốm', 3.0, 2],
                 'moderate' => ['Ly gốm', 4.0, 1],
+                'delete-while-reviewing' => $reviewWasCreated ? ['Ly gốm', 4.0, 1] : ['Ly gốm', 0.0, 0],
+                'delete-while-replying' => ['Ly gốm', 2.0, 1],
             };
             $this->assertSame($expected, [$row?->name, (float) $row?->rating_average, (int) $row?->rating_count]);
             $this->assertSame($expected[2], (int) DB::table('shops')->where('id', $shop->id)->value('rating_count'));
@@ -142,6 +161,14 @@ class ReviewProductSaveConcurrencyTest extends TestCase
                 $this->assertDatabaseHas('notifications', [
                     'reference_type' => ProductReviews::NOTIFICATION_TYPE, 'user_id' => $owner->id,
                 ]);
+            }
+            if ($deleting) {
+                $this->assertDatabaseMissing('users', ['id' => $buyer->id]);
+                $this->assertDatabaseHas('shops', ['id' => $shop->id, 'followers_count' => 0]);
+                $this->assertDatabaseMissing('notifications', ['user_id' => $buyer->id]);
+            }
+            if ($replyWhileDeleting) {
+                $this->assertDatabaseHas('reviewreplies', ['review_id' => $oldReviewId, 'shop_id' => $shop->id]);
             }
         } finally {
             foreach ($processes as $process) {
