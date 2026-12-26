@@ -18,7 +18,7 @@ const { normalizePrice, comparePrices } = await import(
     `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
 
-test('giữ nguyên giá thập phân thường và chuỗi rỗng', () => {
+await test('giữ nguyên giá thập phân thường và chuỗi rỗng', () => {
     assert.equal(normalizePrice(''), '');
     assert.equal(normalizePrice('   '), '');
     assert.equal(normalizePrice('199500'), '199500');
@@ -27,7 +27,7 @@ test('giữ nguyên giá thập phân thường và chuỗi rỗng', () => {
     assert.equal(normalizePrice('9999999999999999'), '9999999999999999');
 });
 
-test('đổi dạng số mũ sang thập phân mà không làm tròn', () => {
+await test('đổi dạng số mũ sang thập phân mà không làm tròn', () => {
     assert.equal(normalizePrice('1e5'), '100000');
     assert.equal(normalizePrice('1.5E5'), '150000');
     assert.equal(normalizePrice('25e-1'), '2.5');
@@ -41,7 +41,7 @@ test('đổi dạng số mũ sang thập phân mà không làm tròn', () => {
     assert.equal(normalizePrice('0e999'), '0');
 });
 
-test('báo lỗi thay vì đổi giá khi không biểu diễn chính xác được trong phạm vi hỗ trợ', () => {
+await test('báo lỗi thay vì đổi giá khi không biểu diễn chính xác được trong phạm vi hỗ trợ', () => {
     assert.equal(normalizePrice('1e-999'), null);
     assert.equal(normalizePrice('1e-17'), null);
     assert.equal(normalizePrice('1e16'), null);
@@ -51,7 +51,7 @@ test('báo lỗi thay vì đổi giá khi không biểu diễn chính xác đư�
     assert.equal(normalizePrice('12345678901234567'), null);
 });
 
-test('từ chối giá không phải số không âm dạng thập phân', () => {
+await test('từ chối giá không phải số không âm dạng thập phân', () => {
     for (const value of [
         '-1',
         'abc',
@@ -67,7 +67,7 @@ test('từ chối giá không phải số không âm dạng thập phân', () =>
     }
 });
 
-test('so sánh giá chính xác, kể cả 16 chữ số kèm phần thập phân', () => {
+await test('so sánh giá chính xác, kể cả 16 chữ số kèm phần thập phân', () => {
     assert.equal(comparePrices('100000', '100000'), 0);
     assert.ok(comparePrices('2.5', '10') < 0);
     assert.ok(comparePrices('0.5', '5') < 0);
