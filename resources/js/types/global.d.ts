@@ -12,6 +12,8 @@ declare module '@inertiajs/core' {
             name: string;
             auth: Auth;
             sidebarOpen: boolean;
+            /** Số sản phẩm yêu thích còn công khai (icon tim ở header); null khi không phải khách hàng. */
+            wishlistCount: number | null;
             [key: string]: unknown;
         };
     }

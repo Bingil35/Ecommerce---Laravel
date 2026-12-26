@@ -4,6 +4,7 @@ import {
     ProductCardSkeleton,
 } from '@/components/storefront/product-card';
 import { cn } from '@/lib/utils';
+import { useWishlistStatuses } from '@/lib/wishlist-status';
 import type { PublicProduct } from '@/types';
 
 const grid = 'grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6';
@@ -17,6 +18,11 @@ export function ProductGrid({
     emptyMessage?: string;
     className?: string;
 }) {
+    // Lấy trạng thái tim cho cả lưới một lần (không để từng card tự gọi API).
+    const isWishlisted = useWishlistStatuses(
+        products.map((product) => product.id),
+    );
+
     if (products.length === 0) {
         return <EmptyState message={emptyMessage} />;
     }
@@ -25,7 +31,10 @@ export function ProductGrid({
         <ul className={cn(grid, className)}>
             {products.map((product) => (
                 <li key={product.id}>
-                    <ProductCard product={product} />
+                    <ProductCard
+                        product={product}
+                        wishlisted={isWishlisted(product.id)}
+                    />
                 </li>
             ))}
         </ul>
