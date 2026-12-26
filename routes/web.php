@@ -75,3 +75,4 @@ require __DIR__.'/customer-orders.php';
 require __DIR__.'/shop-orders.php';
 require __DIR__.'/customer-reviews.php';
 require __DIR__.'/shop-reviews.php';
+require __DIR__.'/chat.php';
