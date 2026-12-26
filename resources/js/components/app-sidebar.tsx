@@ -29,6 +29,7 @@ import { index as catalog } from '@/routes/admin/catalog';
 import { index as reviews } from '@/routes/admin/product-reviews';
 import { index as managedShops } from '@/routes/admin/shops';
 import { index as managedUsers } from '@/routes/admin/users';
+import { inbox } from '@/routes/shop-owner';
 import { index as coupons } from '@/routes/shop-owner/coupons';
 import { index as orders } from '@/routes/shop-owner/orders';
 import { index as products } from '@/routes/shop-owner/products';
@@ -62,6 +63,11 @@ export function AppSidebar() {
     const items = auth.roles.includes('SHOP_OWNER')
         ? [
               ...mainNavItems,
+              {
+                  title: 'Hộp thư khách hàng',
+                  href: inbox(),
+                  icon: MessageSquareText,
+              },
               { title: 'Cửa hàng của tôi', href: editShop(), icon: Store },
               { title: 'Danh mục sản phẩm', href: products(), icon: Package },
               {

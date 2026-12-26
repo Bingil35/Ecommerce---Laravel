@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ChevronRight, MapPin, Star, Store } from 'lucide-react';
 import { useState } from 'react';
 import { AddToCart } from '@/components/storefront/add-to-cart';
@@ -21,6 +21,9 @@ import {
 } from '@/lib/product-variants';
 import type { Selection } from '@/lib/product-variants';
 import { discountPercent, formatNumber, formatPrice } from '@/lib/storefront';
+import { chatRequest } from '@/lib/chat';
+import { inbox } from '@/routes/account';
+import { start } from '@/routes/chat';
 import { home, products } from '@/routes';
 import {
     related as relatedApi,
@@ -315,11 +318,32 @@ function ProductView({ product }: { product: PublicProductDetail }) {
 
 function ShopCard({ product }: { product: PublicProductDetail }) {
     const { shop } = product;
+    const { auth } = usePage().props;
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    async function contact() {
+        setBusy(true);
+        setError('');
+        try {
+            const { id } = await chatRequest<{ id: string }>(
+                start.url(),
+                'POST',
+                { shopId: shop.id },
+            );
+            router.visit(
+                inbox.url({ query: { thread: id, product: product.slug } }),
+            );
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'Không thể mở hộp thư.');
+        } finally {
+            setBusy(false);
+        }
+    }
 
     return (
         <section
             aria-label="Cửa hàng"
-            className="flex items-center gap-3 rounded-xl border border-kala-field-border/70 bg-white p-3"
+            className="flex flex-wrap items-center gap-3 rounded-xl border border-kala-field-border/70 bg-white p-3"
         >
             <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-full bg-kala-panel text-kala-blue">
                 {shop.logoUrl ? (
@@ -343,6 +367,21 @@ function ShopCard({ product }: { product: PublicProductDetail }) {
                     </p>
                 )}
             </div>
+            {auth.roles.includes('CUSTOMER') && (
+                <button
+                    type="button"
+                    disabled={busy}
+                    className="rounded-full bg-kala-blue px-4 py-2 text-sm font-medium text-white"
+                    onClick={contact}
+                >
+                    {busy ? 'Đang mở…' : 'Nhắn tin cho shop'}
+                </button>
+            )}
+            {error && (
+                <p role="alert" className="text-sm text-destructive">
+                    {error}
+                </p>
+            )}
             <Link
                 href={products({ query: { shop: shop.slug } })}
                 className="shrink-0 rounded-full border border-kala-blue px-3 py-1.5 text-xs font-medium text-kala-blue hover:bg-kala-panel"
