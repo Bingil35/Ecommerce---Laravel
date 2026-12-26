@@ -5,6 +5,7 @@ import {
     ClipboardList,
     FolderGit2,
     LayoutGrid,
+    MessageSquareText,
     Package,
     Store,
     TicketPercent,
@@ -31,6 +32,7 @@ import { index as managedUsers } from '@/routes/admin/users';
 import { index as coupons } from '@/routes/shop-owner/coupons';
 import { index as orders } from '@/routes/shop-owner/orders';
 import { index as products } from '@/routes/shop-owner/products';
+import { index as shopReviews } from '@/routes/shop-owner/reviews';
 import { edit as editShop } from '@/routes/shop-owner/shop';
 import type { NavItem } from '@/types';
 
@@ -66,6 +68,11 @@ export function AppSidebar() {
                   title: 'Đơn hàng của shop',
                   href: orders(),
                   icon: ClipboardList,
+              },
+              {
+                  title: 'Đánh giá sản phẩm',
+                  href: shopReviews(),
+                  icon: MessageSquareText,
               },
               {
                   title: 'Voucher của shop',
