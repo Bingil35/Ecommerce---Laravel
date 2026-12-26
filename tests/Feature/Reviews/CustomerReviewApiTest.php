@@ -136,14 +136,13 @@ class CustomerReviewApiTest extends TestCase
 
         // Cùng thứ tự với luồng chủ shop lưu sản phẩm (shop -> sản phẩm -> biến thể); ngược thứ tự thì hai bên deadlock.
         // Chưa có câu đọc nào trước các khóa: MySQL chụp dữ liệu từ câu đọc đầu tiên, đọc sớm thì tính thiếu đánh giá.
-        $locks = array_slice($queries, 0, 4);
+        $locks = array_slice($queries, 0, 3);
         $this->assertSame([
-            'select * from "users" where "users"."id" = ? limit 1',
             'select "id" from "shops" where "id" = ? limit 1',
             'select "id" from "products" where "id" = ? limit 1',
             'select "id" from "product_variants" where "id" = ? limit 1',
         ], $locks);
-        $this->assertStringContainsString('from "orderdetails" as "d"', $queries[4]);
+        $this->assertStringContainsString('from "orderdetails" as "d"', $queries[3]);
     }
 
     public function test_a_reply_locks_the_shop_before_the_review_and_product(): void

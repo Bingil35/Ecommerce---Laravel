@@ -33,12 +33,12 @@ $waitFor = function (string $file, float $seconds): bool {
     return true;
 };
 
-// Barrier ngay sau khóa đầu tiên trên shop/sản phẩm/biến thể: báo đã khóa rồi đợi worker kia tối đa 1 giây.
+// Barrier ngay sau khóa đầu tiên: tính cả khóa khách để phát hiện khi thứ tự cũ (khách trước shop) quay lại.
 // Hai luồng khóa ngược thứ tự thì cả hai cùng tới barrier, mỗi bên giữ một dòng bên kia cần: deadlock. Cùng thứ tự
 // thì worker kia bị chặn ngay ở khóa shop nên không tới barrier; worker này hết giờ chờ rồi chạy tiếp.
 $reached = false;
 DB::listen(function (QueryExecuted $query) use (&$reached, $input, $waitFor): void {
-    if ($reached || preg_match('/from `(shops|products|product_variants)`.* for update$/', $query->sql) !== 1) {
+    if ($reached || preg_match('/from `(users|shops|products|product_variants)`.* for update$/', $query->sql) !== 1) {
         return;
     }
     $reached = true;
@@ -58,11 +58,11 @@ if (! $waitFor($input['start'], 15)) {
     throw new RuntimeException('Timed out waiting for the concurrent writer.');
 }
 try {
-    if ($input['action'] === 'review') {
-        app(ProductReviews::class)->create($user, $input['suborder'], $input['variant'], 4, 'Ly đẹp.');
-    } else {
-        app(ProductManagement::class)->save(Shop::findOrFail($input['shop']), $user, $input['product'], $input['data']);
-    }
+    match ($input['action']) {
+        'review' => app(ProductReviews::class)->create($user, $input['suborder'], $input['variant'], 4, 'Ly đẹp.'),
+        'save' => app(ProductManagement::class)->save(Shop::findOrFail($input['shop']), $user, $input['product'], $input['data']),
+        'reply' => app(ProductReviews::class)->reply(Shop::findOrFail($input['shop']), $input['review'], 'Cảm ơn bạn!'),
+    };
     echo json_encode(['ok' => true, 'attempts' => $attempts], JSON_THROW_ON_ERROR);
 } catch (Throwable $e) {
     // Exception lọt ra khỏi service thì request thật trả lỗi.

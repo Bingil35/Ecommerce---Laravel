@@ -91,7 +91,7 @@ class ProductReviews
     {
         $target = $this->ratingTarget($variantId);
         $reviewId = DB::transaction(function () use ($user, $target, $suborderId, $variantId, $rating, $content): string {
-            $this->lockForReview($user, $target, $variantId);
+            $this->lockForReview($target, $variantId);
 
             $line = DB::table('orderdetails as d')
                 ->join('suborders as s', 's.id', '=', 'd.suborder_id')
@@ -109,18 +109,16 @@ class ProductReviews
             if ($line->product_id === null) {
                 throw ValidationException::withMessages(['variantId' => 'Sản phẩm này không còn được bán nên không thể đánh giá.']);
             }
-            $reviewed = DB::table('productreviews')->where('user_id', $user->id)->where('variant_id', $variantId)
-                ->where('suborder_id', $suborderId)->exists();
-            if ($reviewed) {
-                throw ValidationException::withMessages(['variantId' => 'Bạn đã đánh giá sản phẩm này trong đơn hàng này.']);
-            }
-
             $id = (string) Str::uuid();
             $now = now();
-            DB::table('productreviews')->insert([
-                'id' => $id, 'rating' => $rating, 'product_id' => $line->product_id, 'variant_id' => $variantId,
-                'user_id' => $user->id, 'suborder_id' => $suborderId, 'content' => $content, 'created_at' => $now, 'updated_at' => $now,
-            ]);
+            try {
+                DB::table('productreviews')->insert([
+                    'id' => $id, 'rating' => $rating, 'product_id' => $line->product_id, 'variant_id' => $variantId,
+                    'user_id' => $user->id, 'suborder_id' => $suborderId, 'content' => $content, 'created_at' => $now, 'updated_at' => $now,
+                ]);
+            } catch (UniqueConstraintViolationException) {
+                throw ValidationException::withMessages(['variantId' => 'Bạn đã đánh giá sản phẩm này trong đơn hàng này.']);
+            }
             $this->refreshRatings((string) $line->product_id, $line->shop_id === null ? null : (string) $line->shop_id);
 
             if ($line->owner_user_id !== null) {
@@ -364,12 +362,11 @@ class ProductReviews
      * - Cùng thứ tự với chủ shop lưu sản phẩm (ProductManagement): hai bên chỉ chờ nhau lần lượt, không khóa chéo.
      * - Các đánh giá của một shop chạy lần lượt. Câu đọc đầu tiên (MySQL chụp dữ liệu của giao dịch từ đó) chỉ chạy sau khi
      *   đã khóa shop, nên điểm tính lại luôn thấy đủ các đánh giá đã commit trước đó.
-     * - Tài khoản khách khóa đầu tiên: bấm gửi hai lần thì lần sau thấy đánh giá đã có. Không khóa tài khoản chủ shop ở đây,
-     *   vì lưu sản phẩm khóa shop rồi mới dùng tới dòng tài khoản đó (lịch sử kho).
+     * - Không khóa độc quyền tài khoản khách: luồng trả lời giữ khóa shop khi ghi thông báo có khóa ngoại đến khách.
+     *   Ràng buộc duy nhất của productreviews ngăn gửi trùng.
      */
-    private function lockForReview(User $user, ?stdClass $target, string $variantId): void
+    private function lockForReview(?stdClass $target, string $variantId): void
     {
-        User::query()->whereKey($user->getKey())->lockForUpdate()->first();
         if ($target === null) {
             return;
         }

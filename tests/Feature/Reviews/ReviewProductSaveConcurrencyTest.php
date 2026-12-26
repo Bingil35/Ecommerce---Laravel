@@ -3,15 +3,17 @@
 namespace Tests\Feature\Reviews;
 
 use App\Services\Catalog\ProductManagement;
+use App\Services\Reviews\ProductReviews;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
 use Tests\Feature\Reviews\Concerns\BuildsReviews;
 use Tests\TestCase;
 
 /**
- * Khách gửi đánh giá đúng lúc chủ shop lưu cùng sản phẩm (hai tiến trình, hai kết nối): cả hai phải thành công
- * ngay lần đầu, không bên nào deadlock.
+ * Khách gửi đánh giá đúng lúc chủ shop lưu sản phẩm hoặc trả lời đánh giá cũ của khách.
+ * Hai tiến trình dùng hai kết nối và đều phải thành công ngay lần đầu, không deadlock.
  *
  * Deadlock do khóa dòng chỉ xảy ra trên MySQL/MariaDB, nên test chỉ chạy khi đặt TEST_MYSQL_DATABASE trỏ tới một
  * database dành riêng cho test: database này bị migrate:fresh. Có thể đặt thêm TEST_MYSQL_HOST, TEST_MYSQL_PORT,
@@ -21,7 +23,16 @@ class ReviewProductSaveConcurrencyTest extends TestCase
 {
     use BuildsReviews;
 
-    public function test_a_review_and_a_product_save_do_not_deadlock(): void
+    public static function concurrentActions(): array
+    {
+        return [
+            'lưu sản phẩm' => ['save'],
+            'trả lời cùng khách' => ['reply'],
+        ];
+    }
+
+    #[DataProvider('concurrentActions')]
+    public function test_writing_a_review_does_not_deadlock_with_shop_actions(string $action): void
     {
         $database = (string) getenv('TEST_MYSQL_DATABASE');
         if ($database === '') {
@@ -58,6 +69,11 @@ class ReviewProductSaveConcurrencyTest extends TestCase
             DB::table('products')->where('id', $product)->update(['status' => 'ACTIVE']);
             $variant = (string) DB::table('product_variants')->where('product_id', $product)->value('id');
             $suborder = $this->deliveredPurchase($buyer, $variant);
+            $oldReviewId = null;
+            if ($action === 'reply') {
+                $oldOrder = $this->deliveredPurchase($buyer, $variant);
+                $oldReviewId = app(ProductReviews::class)->create($buyer, $oldOrder, $variant, 2, null)['id'];
+            }
             // Lần lưu chạy cùng lúc với đánh giá: đổi tên, thêm phân loại "Đen". Luồng này khóa shop, sản phẩm, biến thể
             // rồi ghi lịch sử kho cho biến thể mới.
             $data = [
@@ -71,7 +87,7 @@ class ReviewProductSaveConcurrencyTest extends TestCase
 
             foreach ([
                 ['action' => 'review', 'user' => $buyer->id, 'suborder' => $suborder, 'variant' => $variant],
-                ['action' => 'save', 'user' => $owner->id, 'shop' => $shop->id, 'product' => $product, 'data' => $data],
+                ['action' => $action, 'user' => $owner->id, 'shop' => $shop->id, 'product' => $product, 'data' => $data, 'review' => $oldReviewId],
             ] as $index => $input) {
                 $input += ['database' => $database, 'ready' => $ready[$index], 'start' => $start,
                     'barrier' => $barrier[$index], 'other_barrier' => $barrier[1 - $index]];
@@ -97,8 +113,15 @@ class ReviewProductSaveConcurrencyTest extends TestCase
                 $this->assertSame(['ok' => true, 'attempts' => 1], json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR));
             }
             $row = DB::table('products')->where('id', $product)->first(['name', 'rating_average', 'rating_count']);
-            $this->assertSame(['Ly gốm men', 4.0, 1], [$row?->name, (float) $row?->rating_average, (int) $row?->rating_count]);
-            $this->assertSame(1, (int) DB::table('shops')->where('id', $shop->id)->value('rating_count'));
+            $expected = $action === 'save' ? ['Ly gốm men', 4.0, 1] : ['Ly gốm', 3.0, 2];
+            $this->assertSame($expected, [$row?->name, (float) $row?->rating_average, (int) $row?->rating_count]);
+            $this->assertSame($expected[2], (int) DB::table('shops')->where('id', $shop->id)->value('rating_count'));
+            if ($action === 'reply') {
+                $this->assertDatabaseHas('reviewreplies', ['review_id' => $oldReviewId, 'shop_id' => $shop->id]);
+                $this->assertDatabaseHas('notifications', [
+                    'reference_type' => ProductReviews::NOTIFICATION_TYPE, 'reference_id' => $oldReviewId, 'user_id' => $buyer->id,
+                ]);
+            }
         } finally {
             foreach ($processes as $process) {
                 if ($process->isRunning()) {
