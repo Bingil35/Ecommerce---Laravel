@@ -48,7 +48,7 @@ class Checkout
      */
     public function preview(User $user, array $itemIds, array $coupons): array
     {
-        return $this->calculate($this->selection($user, $itemIds), $coupons, strict: false);
+        return $this->calculate($user, $this->selection($user, $itemIds), $coupons, strict: false);
     }
 
     /**
@@ -63,14 +63,14 @@ class Checkout
     {
         return DB::transaction(function () use ($user, $itemIds, $addressId, $coupons, $expectedTotal): array {
             // Khóa tài khoản: hai lần bấm đặt hàng chạy lần lượt, lần sau không còn dòng giỏ để đặt.
-            User::query()->whereKey($user->getKey())->lockForUpdate()->first();
+            $user = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
 
             $address = UserAddress::query()->where('user_id', $user->id)->whereKey($addressId)->first();
             if ($address === null) {
                 throw ValidationException::withMessages(['addressId' => 'Vui lòng chọn địa chỉ nhận hàng trong sổ địa chỉ của bạn.']);
             }
 
-            $preview = $this->calculate($this->selection($user, $itemIds), $coupons, strict: true);
+            $preview = $this->calculate($user, $this->selection($user, $itemIds), $coupons, strict: true);
             if ($expectedTotal !== null && VoucherMoney::cents($expectedTotal) !== VoucherMoney::cents($preview['total'])) {
                 throw $this->totalChanged();
             }
@@ -169,7 +169,7 @@ class Checkout
      * @param  array<string, string>  $coupons
      * @return CheckoutPreview
      */
-    private function calculate(array $groups, array $coupons, bool $strict): array
+    private function calculate(User $user, array $groups, array $coupons, bool $strict): array
     {
         $shops = [];
         $subtotal = 0;
@@ -185,6 +185,9 @@ class Checkout
 
             if ($code !== null && $code !== '') {
                 try {
+                    if ($user->coupon_restricted) {
+                        throw ValidationException::withMessages(['coupon' => 'Tài khoản đang bị hạn chế sử dụng voucher. Hãy bỏ mã để tiếp tục đặt hàng.']);
+                    }
                     $quote = $this->cartVouchers->quoteCode($shopId, $code, VoucherMoney::decimal($shopSubtotal));
                     $voucher = ['code' => $quote['coupon']->code, 'discountAmount' => $quote['discount']];
                 } catch (ValidationException $e) {

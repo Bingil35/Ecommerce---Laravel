@@ -88,6 +88,20 @@ class CheckoutApiTest extends TestCase
         ];
     }
 
+    public function test_restricted_buyer_can_only_checkout_without_a_coupon(): void
+    {
+        $this->coupon($this->wood, 'GIAM10', ['discount_type' => 'PERCENTAGE', 'discount_value' => 10]);
+        $codes = [$this->wood->id => 'GIAM10'];
+        $this->preview(['ban'], $codes)->assertOk()->assertJsonPath('data.shops.0.voucher.code', 'GIAM10');
+        DB::table('users')->where('id', $this->buyer->id)->update(['coupon_restricted' => true]);
+        $before = $this->snapshot();
+        $this->place(['ban'], ['coupons' => $codes])->assertUnprocessable()->assertJsonValidationErrors('coupons.'.$this->wood->id);
+        $this->assertSame($before, $this->snapshot());
+        $this->buyer->refresh();
+        $this->preview(['ban'], $codes)->assertOk()->assertJsonPath('data.shops.0.voucher', null);
+        $this->place(['ban'])->assertCreated();
+    }
+
     public function test_preview_recalculates_each_shop_with_its_voucher(): void
     {
         $this->coupon($this->wood, 'GIAM10', ['discount_type' => 'PERCENTAGE', 'discount_value' => 10]);

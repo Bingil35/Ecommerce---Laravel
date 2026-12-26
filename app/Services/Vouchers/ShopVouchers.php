@@ -23,11 +23,11 @@ class ShopVouchers
     }
 
     /** @param array<string, mixed> $input */
-    public function save(User $actor, array $input, ?string $id = null): Coupon
+    public function save(User $actor, array $input, ?string $id = null, bool $platform = false): Coupon
     {
         try {
-            return DB::transaction(function () use ($actor, $input, $id): Coupon {
-                $shop = $this->lockShop($actor);
+            return DB::transaction(function () use ($actor, $input, $id, $platform): Coupon {
+                $shop = $this->lockIssuer($actor, $platform);
                 $coupon = $id === null ? new Coupon : $this->ownedCoupon($shop, $id);
                 if ($id !== null) {
                     $this->checkRevision($coupon, (int) $input['revision']);
@@ -40,7 +40,7 @@ class ShopVouchers
                 }
 
                 $coupon->fill([
-                    'shop_id' => $shop->id, 'scope' => 'SHOP', 'code' => $input['code'],
+                    'shop_id' => $shop?->id, 'scope' => $platform ? 'PLATFORM' : 'SHOP', 'code' => $input['code'],
                     'discount_type' => $input['discountType'], 'discount_value' => $input['discountValue'],
                     'minimum_order' => $input['minimumOrder'] ?? null,
                     'maximum_discount' => $input['maximumDiscount'] ?? null,
@@ -51,6 +51,9 @@ class ShopVouchers
                 ]);
                 $coupon->revision = $id === null ? 1 : $coupon->revision + 1;
                 $coupon->save();
+                if ($platform) {
+                    $this->audit($coupon, $actor);
+                }
 
                 return $coupon->refresh();
             }, 5);
@@ -59,25 +62,41 @@ class ShopVouchers
         }
     }
 
-    public function disable(User $actor, string $id, int $revision): Coupon
+    public function disable(User $actor, string $id, int $revision, bool $platform = false): Coupon
     {
-        return DB::transaction(function () use ($actor, $id, $revision): Coupon {
-            $coupon = $this->ownedCoupon($this->lockShop($actor), $id);
+        return DB::transaction(function () use ($actor, $id, $revision, $platform): Coupon {
+            $coupon = $this->ownedCoupon($this->lockIssuer($actor, $platform), $id);
             if ($coupon->status !== 'INACTIVE') {
                 $this->checkRevision($coupon, $revision);
                 $coupon->status = 'INACTIVE';
                 $coupon->revision++;
                 $coupon->save();
+                if ($platform) {
+                    $this->audit($coupon, $actor);
+                }
             }
 
             return $coupon;
         }, 5);
     }
 
-    private function lockShop(User $actor): Shop
+    private function audit(Coupon $coupon, User $actor): void
+    {
+        DB::table('platform_coupon_audits')->insert([
+            'coupon_id' => $coupon->id, 'admin_id' => $actor->id, 'revision' => $coupon->revision,
+            'snapshot' => $coupon->toJson(), 'created_at' => now(),
+        ]);
+    }
+
+    private function lockIssuer(User $actor, bool $platform): ?Shop
     {
         // Same lock order as shop/account management: owner, shop, then voucher.
         $current = User::query()->whereKey($actor->id)->lockForUpdate()->first();
+        if ($platform) {
+            abort_unless($current?->isActive() && $current->hasVerifiedEmail() && $current->hasRole('ADMIN'), 403);
+
+            return null;
+        }
         abort_unless($current?->isActive() && $current->hasVerifiedEmail() && $current->hasRole('SHOP_OWNER'), 403,
             'Tài khoản không có quyền quản lý voucher shop.');
         $shop = $current->shop()->lockForUpdate()->first();
@@ -89,10 +108,10 @@ class ShopVouchers
         return $shop;
     }
 
-    private function ownedCoupon(Shop $shop, string $id): Coupon
+    private function ownedCoupon(?Shop $shop, string $id): Coupon
     {
-        $coupon = Coupon::query()->where('shop_id', $shop->id)->where('scope', 'SHOP')->whereKey($id)->lockForUpdate()->first();
-        abort_if($coupon === null, 404, 'Không tìm thấy voucher của cửa hàng.');
+        $coupon = Coupon::query()->where('shop_id', $shop?->id)->where('scope', $shop === null ? 'PLATFORM' : 'SHOP')->whereKey($id)->lockForUpdate()->first();
+        abort_if($coupon === null, 404, 'Không tìm thấy voucher.');
 
         return $coupon;
     }

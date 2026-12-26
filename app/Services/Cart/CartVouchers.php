@@ -29,6 +29,9 @@ class CartVouchers
      */
     public function available(User $user, ?string $shopId = null): array
     {
+        if ($user->coupon_restricted) {
+            return [];
+        }
         $subtotals = collect($this->cart->show($user)['shops'])->mapWithKeys(fn (array $shop) => [$shop['shop']['id'] => $shop['subtotal']]);
         $shops = $shopId === null ? $subtotals->keys()->all() : [$shopId];
 
@@ -49,6 +52,9 @@ class CartVouchers
      */
     public function check(User $user, string $shopId, string $code): array
     {
+        if ($user->coupon_restricted) {
+            throw ValidationException::withMessages(['code' => 'Tài khoản đang bị hạn chế sử dụng voucher.']);
+        }
         $subtotal = $this->cart->shopSubtotal($user, $shopId);
         ['coupon' => $coupon, 'discount' => $discount] = $this->quoteCode($shopId, $code, $subtotal);
 

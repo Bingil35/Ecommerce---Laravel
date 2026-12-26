@@ -24,6 +24,7 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
+ * @property bool $coupon_restricted
  * @property int $id
  * @property string $name
  * @property string $email
@@ -44,7 +45,7 @@ use InvalidArgumentException;
  */
 #[Appends(['avatar'])]
 #[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Hidden(['coupon_restricted', 'coupon_restricted_at', 'coupon_restriction_reason', 'coupon_restriction_reviewed_at', 'coupon_restriction_reviewed_by', 'password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
@@ -81,6 +82,7 @@ class User extends Authenticatable implements MustVerifyEmail
     protected function casts(): array
     {
         return [
+            'coupon_restricted' => 'boolean',
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'terms_accepted_at' => 'datetime',

@@ -24,6 +24,8 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { home, shopRegistration } from '@/routes';
+import { index as platformCoupons } from '@/routes/admin/coupons';
+import { index as restrictions } from '@/routes/admin/coupon-restrictions';
 import { index as catalog } from '@/routes/admin/catalog';
 import { index as reviews } from '@/routes/admin/product-reviews';
 import { index as managedShops } from '@/routes/admin/shops';
@@ -96,6 +98,16 @@ export function AppSidebar() {
             title: 'Quản lý cửa hàng',
             href: managedShops(),
             icon: Store,
+        });
+        items.push({
+            title: 'Voucher toàn sàn',
+            href: platformCoupons(),
+            icon: TicketPercent,
+        });
+        items.push({
+            title: 'Hạn chế voucher',
+            href: restrictions(),
+            icon: ClipboardCheck,
         });
         items.push({ title: 'Quản lý nội dung', href: catalog(), icon: Store });
         items.push({

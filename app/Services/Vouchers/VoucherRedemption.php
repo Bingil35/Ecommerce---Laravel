@@ -45,7 +45,7 @@ class VoucherRedemption
             // No read-then-increment window; this also serializes SQLite writers.
             $updated = $this->available($couponId, $shopId, $amount)
                 ->whereExists(fn (QueryBuilder $query) => $query->selectRaw('1')->from('users')->where('id', $buyer->id)
-                    ->where('status', User::STATUS_ACTIVE)->whereNotNull('email_verified_at'))
+                    ->where('coupon_restricted', false)->where('status', User::STATUS_ACTIVE)->whereNotNull('email_verified_at'))
                 ->whereNotExists(fn (QueryBuilder $query) => $query->selectRaw('1')->from('couponredemtions')
                     ->where('coupon_id', $couponId)->where('suborder_id', $suborderId))
                 ->increment('used_count', 1);
