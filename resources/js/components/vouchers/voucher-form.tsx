@@ -10,7 +10,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { store, update } from '@/routes/shop-owner/coupons';
+import * as adminRoutes from '@/routes/admin/coupons';
+import * as shopRoutes from '@/routes/shop-owner/coupons';
 import type { Voucher } from './types';
 
 function localDate(value: string | null) {
@@ -28,14 +29,17 @@ function submittedDate(value: string, original?: string | null) {
 }
 
 export default function VoucherForm({
+    platform,
     feedback,
     coupon,
     close,
 }: {
     coupon: Voucher | null;
+    platform: boolean;
     feedback: React.ReactNode;
     close: () => void;
 }) {
+    const { store, update } = platform ? adminRoutes : shopRoutes;
     const form = useForm({
         code: coupon?.code ?? '',
         discountType: coupon?.discountType ?? 'PERCENTAGE',
@@ -94,8 +98,10 @@ export default function VoucherForm({
                     {coupon ? 'Chỉnh sửa voucher' : 'Tạo voucher mới'}
                 </DialogTitle>
                 <DialogDescription>
-                    Ưu đãi chỉ áp dụng cho sản phẩm của cửa hàng bạn. Thời gian
-                    hiển thị theo múi giờ trên thiết bị.
+                    {platform
+                        ? 'Mã do quản trị viên phát hành trên toàn sàn.'
+                        : 'Ưu đãi chỉ áp dụng cho sản phẩm của cửa hàng bạn.'}{' '}
+                    Thời gian hiển thị theo múi giờ trên thiết bị.
                 </DialogDescription>
             </DialogHeader>
             {feedback}

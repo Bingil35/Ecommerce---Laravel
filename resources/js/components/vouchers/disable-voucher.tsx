@@ -6,18 +6,22 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { destroy } from '@/routes/shop-owner/coupons';
+import * as adminRoutes from '@/routes/admin/coupons';
+import * as shopRoutes from '@/routes/shop-owner/coupons';
 import type { Voucher } from './types';
 
 export default function DisableVoucher({
+    platform,
     feedback,
     coupon,
     close,
 }: {
     coupon: Voucher;
+    platform: boolean;
     feedback: React.ReactNode;
     close: () => void;
 }) {
+    const { destroy } = platform ? adminRoutes : shopRoutes;
     const form = useForm({ revision: coupon.revision });
     const error = Object.values(form.errors)[0];
     return (
