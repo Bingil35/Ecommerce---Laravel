@@ -182,6 +182,9 @@ export default function WishlistPage() {
                             <Pagination
                                 page={data.pagination.page}
                                 lastPage={data.pagination.lastPage}
+                                // Đang tải lại (sau khi bỏ yêu thích, đổi trang…): số trang và các mục có thể
+                                // đã dồn, nên chờ dữ liệu mới rồi mới cho chuyển trang.
+                                disabled={wishlist.loading}
                                 onPage={(page) => {
                                     wishlist.goToPage(page);
                                     window.scrollTo({

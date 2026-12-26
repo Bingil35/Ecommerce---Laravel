@@ -3,7 +3,11 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { activeWishlistFilters, WISHLIST_SORTS } from '@/lib/wishlist-api';
+import {
+    activeWishlistFilters,
+    normalizePrice,
+    WISHLIST_SORTS,
+} from '@/lib/wishlist-api';
 import type { WishlistQuery, WishlistSort } from '@/lib/wishlist-api';
 
 const SEARCH_DEBOUNCE_MS = 400;
@@ -212,10 +216,22 @@ function FilterPopover({
         };
     }, [open]);
 
-    const apply = (event: FormEvent) => {
+    const apply = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        const from = draft.priceFrom.trim();
-        const to = draft.priceTo.trim();
+        // Ô số rỗng giá trị khi trình duyệt không đọc được chữ đã gõ (ví dụ "1e"): báo lỗi, không bỏ qua.
+        const unreadable = ['priceFrom', 'priceTo'].some((name) => {
+            const input = event.currentTarget.elements.namedItem(name);
+
+            return input instanceof HTMLInputElement && input.validity.badInput;
+        });
+        // Chuẩn hóa trước khi ghi vào URL: '1e5' thành '100000', để bộ đọc URL không bỏ mất.
+        const from = normalizePrice(draft.priceFrom);
+        const to = normalizePrice(draft.priceTo);
+        if (unreadable || from === null || to === null) {
+            setLocalError('Vui lòng nhập giá là số không âm, ví dụ 199500.');
+
+            return;
+        }
         if (from !== '' && to !== '' && Number(from) > Number(to)) {
             setLocalError('Giá đến phải lớn hơn hoặc bằng giá từ.');
 
@@ -233,7 +249,8 @@ function FilterPopover({
             <span className="text-xs text-kala-muted">{label}</span>
             <input
                 type="number"
-                inputMode="numeric"
+                name={key}
+                inputMode="decimal"
                 min={0}
                 step="any"
                 value={draft[key]}
