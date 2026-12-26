@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Reviews;
 
+use App\Models\User;
+use App\Services\Admin\AccountShopManagement;
 use App\Services\Catalog\ProductManagement;
 use App\Services\Reviews\ProductReviews;
 use Illuminate\Support\Facades\Artisan;
@@ -12,7 +14,7 @@ use Tests\Feature\Reviews\Concerns\BuildsReviews;
 use Tests\TestCase;
 
 /**
- * Khách gửi đánh giá đúng lúc chủ shop lưu sản phẩm hoặc trả lời đánh giá cũ của khách.
+ * Khách gửi đánh giá trong lúc lưu sản phẩm, trả lời đánh giá cũ hoặc đổi trạng thái shop.
  * Hai tiến trình dùng hai kết nối và đều phải thành công ngay lần đầu, không deadlock.
  *
  * Deadlock do khóa dòng chỉ xảy ra trên MySQL/MariaDB, nên test chỉ chạy khi đặt TEST_MYSQL_DATABASE trỏ tới một
@@ -28,6 +30,7 @@ class ReviewProductSaveConcurrencyTest extends TestCase
         return [
             'lưu sản phẩm' => ['save'],
             'trả lời cùng khách' => ['reply'],
+            'đổi trạng thái shop' => ['moderate'],
         ];
     }
 
@@ -85,9 +88,17 @@ class ReviewProductSaveConcurrencyTest extends TestCase
                 ],
             ];
 
+            $actor = $owner;
+            $version = null;
+            if ($action === 'moderate') {
+                $actor = User::factory()->create();
+                $actor->assignRole('ADMIN');
+                $version = app(AccountShopManagement::class)->shopData($shop)['version'];
+            }
             foreach ([
                 ['action' => 'review', 'user' => $buyer->id, 'suborder' => $suborder, 'variant' => $variant],
-                ['action' => $action, 'user' => $owner->id, 'shop' => $shop->id, 'product' => $product, 'data' => $data, 'review' => $oldReviewId],
+                ['action' => $action, 'user' => $actor->id, 'shop' => $shop->id, 'product' => $product,
+                    'data' => $data, 'review' => $oldReviewId, 'version' => $version],
             ] as $index => $input) {
                 $input += ['database' => $database, 'ready' => $ready[$index], 'start' => $start,
                     'barrier' => $barrier[$index], 'other_barrier' => $barrier[1 - $index]];
@@ -113,13 +124,23 @@ class ReviewProductSaveConcurrencyTest extends TestCase
                 $this->assertSame(['ok' => true, 'attempts' => 1], json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR));
             }
             $row = DB::table('products')->where('id', $product)->first(['name', 'rating_average', 'rating_count']);
-            $expected = $action === 'save' ? ['Ly gốm men', 4.0, 1] : ['Ly gốm', 3.0, 2];
+            $expected = match ($action) {
+                'save' => ['Ly gốm men', 4.0, 1],
+                'reply' => ['Ly gốm', 3.0, 2],
+                'moderate' => ['Ly gốm', 4.0, 1],
+            };
             $this->assertSame($expected, [$row?->name, (float) $row?->rating_average, (int) $row?->rating_count]);
             $this->assertSame($expected[2], (int) DB::table('shops')->where('id', $shop->id)->value('rating_count'));
             if ($action === 'reply') {
                 $this->assertDatabaseHas('reviewreplies', ['review_id' => $oldReviewId, 'shop_id' => $shop->id]);
                 $this->assertDatabaseHas('notifications', [
                     'reference_type' => ProductReviews::NOTIFICATION_TYPE, 'reference_id' => $oldReviewId, 'user_id' => $buyer->id,
+                ]);
+            }
+            if ($action === 'moderate') {
+                $this->assertDatabaseHas('shops', ['id' => $shop->id, 'status' => 'PAUSED']);
+                $this->assertDatabaseHas('notifications', [
+                    'reference_type' => ProductReviews::NOTIFICATION_TYPE, 'user_id' => $owner->id,
                 ]);
             }
         } finally {

@@ -347,19 +347,20 @@ class ProductReviews
     }
 
     /**
-     * Sản phẩm và shop của biến thể, để biết cần khóa dòng nào. Đọc trước khi mở giao dịch: một biến thể không đổi sản phẩm
-     * và một sản phẩm không đổi shop. Dữ liệu để kiểm tra và tính điểm thì đọc lại sau khi đã khóa.
+     * Xác định các dòng cần khóa trước khi mở giao dịch. Dữ liệu để kiểm tra và tính điểm được đọc lại sau khi đã khóa.
      */
     private function ratingTarget(string $variantId): ?stdClass
     {
         return DB::table('product_variants as v')->join('products as p', 'p.id', '=', 'v.product_id')
-            ->where('v.id', $variantId)->first(['v.product_id', 'p.shop_id']);
+            ->leftJoin('shops as sh', 'sh.id', '=', 'p.shop_id')
+            ->where('v.id', $variantId)->first(['v.product_id', 'p.shop_id', 'sh.owner_user_id']);
     }
 
     /**
-     * Khóa các dòng cần cho một đánh giá mới, trước mọi câu đọc trong giao dịch, theo thứ tự shop -> sản phẩm -> biến thể.
+     * Khóa trước mọi câu đọc thường trong giao dịch: tài khoản chủ shop (chia sẻ) -> shop -> sản phẩm -> biến thể.
      *
-     * - Cùng thứ tự với chủ shop lưu sản phẩm (ProductManagement): hai bên chỉ chờ nhau lần lượt, không khóa chéo.
+     * - Nhập danh mục và quản trị khóa chủ shop trước shop. Lấy khóa chia sẻ sớm để lúc ghi thông báo không chờ khóa ngoại
+     *   trong khi đang giữ shop. Khóa chia sẻ vẫn tương thích với khóa ngoại khi chủ shop lưu sản phẩm.
      * - Các đánh giá của một shop chạy lần lượt. Câu đọc đầu tiên (MySQL chụp dữ liệu của giao dịch từ đó) chỉ chạy sau khi
      *   đã khóa shop, nên điểm tính lại luôn thấy đủ các đánh giá đã commit trước đó.
      * - Không khóa độc quyền tài khoản khách: luồng trả lời giữ khóa shop khi ghi thông báo có khóa ngoại đến khách.
@@ -370,8 +371,13 @@ class ProductReviews
         if ($target === null) {
             return;
         }
+        if ($target->owner_user_id !== null) {
+            DB::table('users')->where('id', $target->owner_user_id)->sharedLock()->first(['id']);
+        }
         if ($target->shop_id !== null) {
-            DB::table('shops')->where('id', $target->shop_id)->lockForUpdate()->first(['id']);
+            $shop = DB::table('shops')->where('id', $target->shop_id)->lockForUpdate()->first(['owner_user_id']);
+            abort_if($shop?->owner_user_id !== null && $shop->owner_user_id !== $target->owner_user_id, 409,
+                'Chủ cửa hàng đã thay đổi. Vui lòng thử lại.');
         }
         DB::table('products')->where('id', $target->product_id)->lockForUpdate()->first(['id']);
         DB::table('product_variants')->where('id', $variantId)->lockForUpdate()->first(['id']);

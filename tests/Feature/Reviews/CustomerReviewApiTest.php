@@ -134,15 +134,16 @@ class CustomerReviewApiTest extends TestCase
     {
         $queries = $this->transactionQueries(fn () => $this->write($this->buyer)->assertCreated());
 
-        // Cùng thứ tự với luồng chủ shop lưu sản phẩm (shop -> sản phẩm -> biến thể); ngược thứ tự thì hai bên deadlock.
+        // Chủ shop trước shop khi quản trị; shop trước sản phẩm và biến thể khi lưu sản phẩm.
         // Chưa có câu đọc nào trước các khóa: MySQL chụp dữ liệu từ câu đọc đầu tiên, đọc sớm thì tính thiếu đánh giá.
-        $locks = array_slice($queries, 0, 3);
+        $locks = array_slice($queries, 0, 4);
         $this->assertSame([
-            'select "id" from "shops" where "id" = ? limit 1',
+            'select "id" from "users" where "id" = ? limit 1',
+            'select "owner_user_id" from "shops" where "id" = ? limit 1',
             'select "id" from "products" where "id" = ? limit 1',
             'select "id" from "product_variants" where "id" = ? limit 1',
         ], $locks);
-        $this->assertStringContainsString('from "orderdetails" as "d"', $queries[3]);
+        $this->assertStringContainsString('from "orderdetails" as "d"', $queries[4]);
     }
 
     public function test_a_reply_locks_the_shop_before_the_review_and_product(): void

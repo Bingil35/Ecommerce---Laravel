@@ -2,6 +2,7 @@
 
 use App\Models\Shop;
 use App\Models\User;
+use App\Services\Admin\AccountShopManagement;
 use App\Services\Catalog\ProductManagement;
 use App\Services\Reviews\ProductReviews;
 use Illuminate\Contracts\Console\Kernel;
@@ -62,6 +63,7 @@ try {
         'review' => app(ProductReviews::class)->create($user, $input['suborder'], $input['variant'], 4, 'Ly đẹp.'),
         'save' => app(ProductManagement::class)->save(Shop::findOrFail($input['shop']), $user, $input['product'], $input['data']),
         'reply' => app(ProductReviews::class)->reply(Shop::findOrFail($input['shop']), $input['review'], 'Cảm ơn bạn!'),
+        'moderate' => app(AccountShopManagement::class)->shopStatus($user, $input['shop'], 'PAUSED', $input['version'], null),
     };
     echo json_encode(['ok' => true, 'attempts' => $attempts], JSON_THROW_ON_ERROR);
 } catch (Throwable $e) {
