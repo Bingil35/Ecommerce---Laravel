@@ -6,6 +6,7 @@ use App\Enums\ShopStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
+use App\Jobs\DeleteChatAttachments;
 use Illuminate\Container\Attributes\Storage;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -102,6 +103,23 @@ class ProfileController extends Controller
         $avatarPath = $user->getConnection()->transaction(function () use ($user): ?string {
             $profile = $user->newQuery()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $avatarPath = $profile->avatarStoragePath();
+
+            // Lock the parent rows before collecting both participants' files for the cascade.
+            $db = $profile->getConnection();
+            $threads = $db->table('conversations')->where('customer_id', $profile->getKey())
+                ->lockForUpdate()->pluck('id');
+            $db->table('messages')->whereIn('conversation_id', $threads)
+                ->whereIn('message_type', ['IMAGE', 'VIDEO'])->lockForUpdate()
+                ->chunkById(100, function ($messages): void {
+                    $paths = [];
+                    foreach ($messages as $message) {
+                        if (! is_string($message->content)) {
+                            throw new RuntimeException('Missing chat attachment path.');
+                        }
+                        $paths[] = $message->content;
+                    }
+                    DeleteChatAttachments::dispatch($paths)->afterCommit();
+                }, 'sequence');
 
             // Đóng shop nhưng giữ các ID được dùng trong lịch sử giao dịch và đánh giá.
             $profile->shop()->update([

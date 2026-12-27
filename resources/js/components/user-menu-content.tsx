@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { LogOut, Package, Settings } from 'lucide-react';
+import { LogOut, MessageSquareText, Package, Settings } from 'lucide-react';
 import {
     DropdownMenuGroup,
     DropdownMenuItem,
@@ -9,7 +9,7 @@ import {
 import { UserInfo } from '@/components/user-info';
 import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
 import { logout } from '@/routes';
-import { orders } from '@/routes/account';
+import { inbox, orders } from '@/routes/account';
 import { edit } from '@/routes/profile';
 import type { User } from '@/types';
 
@@ -36,6 +36,14 @@ export function UserMenuContent({ user }: Props) {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
+                {isCustomer && (
+                    <DropdownMenuItem asChild>
+                        <Link href={inbox()} onClick={cleanup}>
+                            <MessageSquareText />
+                            Hộp thư của tôi
+                        </Link>
+                    </DropdownMenuItem>
+                )}
                 {isCustomer && (
                     <DropdownMenuItem asChild>
                         <Link
