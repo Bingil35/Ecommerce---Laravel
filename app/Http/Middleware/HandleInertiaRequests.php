@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
+use App\Services\Wishlist\CustomerWishlist;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -35,13 +37,21 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $user = $request->user();
+        $roles = $user?->roles()->pluck('name')->all() ?? [];
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
-                'roles' => $request->user()?->roles()->pluck('name')->all() ?? [],
+                'user' => $user,
+                'roles' => $roles,
             ],
+            // Số trên icon tim ở header storefront (SCRUM-88), chỉ cho khách hàng dùng được API wishlist (đang hoạt động,
+            // đã xác minh email, vai trò CUSTOMER); null với khách vãng lai/vai trò khác, frontend dựa vào đó để ẩn/khóa nút tim.
+            // Closure để chỉ đếm khi được dùng, và để trang tải lại riêng prop này sau khi thêm/bỏ yêu thích.
+            'wishlistCount' => fn (): ?int => $user instanceof User && $user->isActive() && $user->hasVerifiedEmail() && in_array('CUSTOMER', $roles, true)
+                ? app(CustomerWishlist::class)->count($user) : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

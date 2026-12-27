@@ -2,8 +2,11 @@
 
 namespace App\Services\Wishlist;
 
+use App\Enums\ProductSort;
+use App\Enums\WishlistSort;
 use App\Models\User;
 use App\Services\Catalog\ProductCatalog;
+use App\Services\Storefront\ProductSearch;
 use App\Services\Storefront\PublicStorefront;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -18,7 +21,10 @@ use Illuminate\Support\Str;
  * (ProductCatalog::listed) mới thêm được và mới hiện trong danh sách/trạng thái; dòng của
  * sản phẩm bị ẩn vẫn giữ lại để hiện lại khi sản phẩm mở bán trở lại.
  *
- * @phpstan-type WishlistPage array{items: list<array<string, mixed>>, pagination: array{page: int, perPage: int, total: int, lastPage: int}}
+ * @phpstan-type WishlistFilters array{q: list<string>, categoryId: ?string, priceFrom: ?string, priceTo: ?string, inStock: ?bool, sort: WishlistSort}
+ * @phpstan-type WishlistCategory array{id: string, name: string, slug: string, count: int}
+ * @phpstan-type WishlistPage array{items: list<array<string, mixed>>, pagination: array{page: int, perPage: int, total: int, lastPage: int},
+ *     meta: array{categories: list<WishlistCategory>, totalAll: int}}
  */
 class CustomerWishlist
 {
@@ -29,22 +35,32 @@ class CustomerWishlist
     /** Số sản phẩm tối đa mỗi lần hỏi trạng thái. */
     public const MAX_STATUS_IDS = 50;
 
-    public function __construct(private ProductCatalog $catalog, private PublicStorefront $storefront) {}
+    public function __construct(private ProductCatalog $catalog, private PublicStorefront $storefront, private ProductSearch $search) {}
 
     /**
-     * Sản phẩm yêu thích còn công khai, mới thêm trước. Mỗi mục là card sản phẩm của storefront
-     * kèm priceMax (giá cao nhất khi các biến thể khác giá, ngược lại null) và addedAt.
+     * Sản phẩm yêu thích còn công khai, có tìm kiếm, lọc, sắp xếp (mặc định mới thêm trước). Mỗi mục là
+     * card sản phẩm của storefront kèm priceMax (giá cao nhất khi các biến thể khác giá, ngược lại null) và addedAt.
+     * meta tính trên toàn bộ wishlist còn công khai, không áp bộ lọc: categories cho các tab (theo danh mục
+     * trực tiếp của sản phẩm), totalAll cho tab "Tất cả" và số trên icon tim ở header.
      *
+     * @param  WishlistFilters  $filters  từ ListWishlistRequest::filters()
      * @return WishlistPage
      */
-    public function page(User $user, int $page, int $perPage): array
+    public function page(User $user, array $filters, int $page, int $perPage): array
     {
-        $query = $this->items($user)
-            ->whereIn('wi.product_id', $this->catalog->listed()->select('products.id'));
+        $categories = $this->catalog->categories();
+        $query = $this->search->filter($this->listedItems($user), [
+            'q' => $filters['q'], 'category' => [], 'brand' => [], 'shop' => null, 'shopProvince' => [],
+            'priceMin' => $filters['priceFrom'], 'priceMax' => $filters['priceTo'], 'ratingMin' => null,
+            'inStock' => $filters['inStock'], 'featured' => null, 'sort' => ProductSort::Relevance,
+        ], $categories);
+        if ($filters['categoryId'] !== null) {
+            // Khớp đúng danh mục của tab (không gồm danh mục con), để số trên tab bằng số kết quả.
+            $query->where('products.category_id', $filters['categoryId']);
+        }
         $total = (clone $query)->count();
         $lastPage = max(1, (int) ceil($total / $perPage));
-        // Id dạng UUIDv7 tăng theo thời gian, nên sắp theo id phân định được các dòng thêm cùng một giây.
-        $rows = $page > $lastPage ? collect() : $query->orderByDesc('wi.created_at')->orderByDesc('wi.id')
+        $rows = $page > $lastPage ? collect() : $this->sort($query, $filters['sort'])
             ->forPage($page, $perPage)->get(['wi.product_id', 'wi.created_at']);
 
         $ids = array_values($rows->pluck('product_id')->map(fn ($id) => (string) $id)->all());
@@ -67,7 +83,22 @@ class CustomerWishlist
         return [
             'items' => $items,
             'pagination' => ['page' => $page, 'perPage' => $perPage, 'total' => $total, 'lastPage' => $lastPage],
+            'meta' => ['categories' => $this->categoryCounts($user), 'totalAll' => $this->count($user)],
         ];
+    }
+
+    /** Số sản phẩm yêu thích còn công khai: số trên icon tim ở header, bằng totalAll của danh sách. */
+    public function count(User $user): int
+    {
+        return $this->listedItems($user)->count();
+    }
+
+    /** Xóa toàn bộ wishlist của user (cả dòng của sản phẩm đang bị ẩn), idempotent. */
+    public function clear(User $user): void
+    {
+        DB::table('wishlistitems')
+            ->whereIn('wishlist_id', DB::table('wishlists')->where('user_id', $user->id)->select('id'))
+            ->delete();
     }
 
     /**
@@ -133,6 +164,52 @@ class CustomerWishlist
         }
 
         return $statuses;
+    }
+
+    /** Dòng wishlist của user mà sản phẩm còn công khai, nối với products để lọc/sắp xếp theo cột sản phẩm. */
+    private function listedItems(User $user): Builder
+    {
+        return $this->catalog->listed()
+            ->join('wishlistitems as wi', 'wi.product_id', '=', 'products.id')
+            ->join('wishlists as w', 'w.id', '=', 'wi.wishlist_id')
+            ->where('w.user_id', $user->id);
+    }
+
+    /**
+     * Mọi kiểu sắp xếp kết thúc bằng wi.id (UUIDv7 tăng theo thời gian thêm) để thứ tự xác định giữa các trang
+     * và phân định các dòng thêm cùng một giây.
+     */
+    private function sort(Builder $query, WishlistSort $sort): Builder
+    {
+        match ($sort) {
+            WishlistSort::Newest => $query->orderByDesc('wi.created_at')->orderByDesc('wi.id'),
+            WishlistSort::Oldest => $query->orderBy('wi.created_at')->orderBy('wi.id'),
+            WishlistSort::PriceAsc => $query->orderBy($this->search->minPrice())->orderByDesc('wi.id'),
+            WishlistSort::PriceDesc => $query->orderByDesc($this->search->minPrice())->orderByDesc('wi.id'),
+            WishlistSort::RatingDesc => $query->orderByDesc('products.rating_average')
+                ->orderByDesc('products.rating_count')->orderByDesc('wi.id'),
+        };
+
+        return $query;
+    }
+
+    /**
+     * Danh mục (trực tiếp) của các sản phẩm yêu thích còn công khai kèm số lượng, theo thứ tự
+     * hiển thị của danh mục (sort_order) như thanh danh mục của storefront.
+     * Sản phẩm không có danh mục chỉ được tính trong totalAll.
+     *
+     * @return list<WishlistCategory>
+     */
+    private function categoryCounts(User $user): array
+    {
+        return array_values($this->listedItems($user)
+            ->join('categories as c', 'c.id', '=', 'products.category_id')
+            ->groupBy('c.id', 'c.name', 'c.slug', 'c.sort_order')
+            ->orderBy('c.sort_order')->orderBy('c.name')->orderBy('c.id')
+            ->selectRaw('c.id, c.name, c.slug, count(*) as item_count')
+            ->get()
+            ->map(fn ($row) => ['id' => (string) $row->id, 'name' => (string) $row->name, 'slug' => (string) $row->slug, 'count' => (int) $row->item_count])
+            ->all());
     }
 
     /** Các dòng wishlistitems thuộc wishlist của user. */
