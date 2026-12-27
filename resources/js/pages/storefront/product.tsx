@@ -15,6 +15,7 @@ import { VariantPicker } from '@/components/storefront/variant-picker';
 import { WishlistButton } from '@/components/storefront/wishlist-button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePublicApi } from '@/hooks/use-public-api';
+import { useTrackProductView } from '@/hooks/use-track-product-view';
 import {
     findVariant,
     initialSelection,
@@ -74,6 +75,7 @@ function ProductView({ product }: { product: PublicProductDetail }) {
     const stock = variant?.availableStock ?? 0;
     const lastCategory = product.categoryTrail.at(-1);
     const isWishlisted = useWishlistStatuses([product.id]);
+    useTrackProductView(product.id);
     // Sản phẩm cũ hoặc dữ liệu mẫu có thể chỉ có ảnh đại diện mà chưa có media.
     const media =
         product.media.length > 0 || !product.thumbnailUrl

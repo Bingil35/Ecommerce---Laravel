@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { LogOut, Package, Settings } from 'lucide-react';
+import { History, LogOut, Package, Settings } from 'lucide-react';
 import {
     DropdownMenuGroup,
     DropdownMenuItem,
@@ -7,8 +7,9 @@ import {
     DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import { UserInfo } from '@/components/user-info';
+import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
-import { logout } from '@/routes';
+import { logout, recentlyViewed } from '@/routes';
 import { orders } from '@/routes/account';
 import { edit } from '@/routes/profile';
 import type { User } from '@/types';
@@ -21,6 +22,8 @@ export function UserMenuContent({ user }: Props) {
     const cleanup = useMobileNavigation();
     // Đơn hàng của khách (SCRUM-96): chỉ hiện cho tài khoản mua hàng; quyền thật kiểm tra ở backend.
     const isCustomer = usePage().props.auth.roles.includes('CUSTOMER');
+    const { isCurrentUrl } = useCurrentUrl();
+    const onRecentlyViewed = isCurrentUrl(recentlyViewed());
 
     const handleLogout = () => {
         cleanup();
@@ -59,6 +62,20 @@ export function UserMenuContent({ user }: Props) {
                         Settings
                     </Link>
                 </DropdownMenuItem>
+                {/* Sản phẩm đã xem (SCRUM-88): chỉ khách hàng có lịch sử xem; API kiểm tra quyền. */}
+                {isCustomer && (
+                    <DropdownMenuItem asChild>
+                        <Link
+                            className="block w-full cursor-pointer aria-[current=page]:bg-accent aria-[current=page]:font-medium"
+                            href={recentlyViewed()}
+                            onClick={cleanup}
+                            aria-current={onRecentlyViewed ? 'page' : undefined}
+                        >
+                            <History className="mr-2" />
+                            Sản phẩm đã xem
+                        </Link>
+                    </DropdownMenuItem>
+                )}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>

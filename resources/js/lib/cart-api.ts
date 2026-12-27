@@ -12,7 +12,8 @@ export class CartApiError extends Error {
     }
 }
 
-function csrfToken(): string {
+/** Giá trị cookie XSRF-TOKEN để gửi kèm header X-XSRF-TOKEN. */
+export function csrfToken(): string {
     const cookie = document.cookie
         .split('; ')
         .find((item) => item.startsWith('XSRF-TOKEN='));
