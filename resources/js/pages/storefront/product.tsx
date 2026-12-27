@@ -12,6 +12,7 @@ import { ProductReviews } from '@/components/storefront/product-reviews';
 import { SectionHeading } from '@/components/storefront/section-heading';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
 import { VariantPicker } from '@/components/storefront/variant-picker';
+import { WishlistButton } from '@/components/storefront/wishlist-button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePublicApi } from '@/hooks/use-public-api';
 import {
@@ -24,6 +25,7 @@ import { discountPercent, formatNumber, formatPrice } from '@/lib/storefront';
 import { chatRequest } from '@/lib/chat';
 import { inbox } from '@/routes/account';
 import { start } from '@/routes/chat';
+import { useWishlistStatuses } from '@/lib/wishlist-status';
 import { home, products } from '@/routes';
 import {
     related as relatedApi,
@@ -74,6 +76,7 @@ function ProductView({ product }: { product: PublicProductDetail }) {
     const discount = price ? discountPercent(price, comparePrice) : null;
     const stock = variant?.availableStock ?? 0;
     const lastCategory = product.categoryTrail.at(-1);
+    const isWishlisted = useWishlistStatuses([product.id]);
     // Sản phẩm cũ hoặc dữ liệu mẫu có thể chỉ có ảnh đại diện mà chưa có media.
     const media =
         product.media.length > 0 || !product.thumbnailUrl
@@ -163,12 +166,20 @@ function ProductView({ product }: { product: PublicProductDetail }) {
                                 ))}
                             </ul>
                         )}
-                        <h1
-                            id="product-name"
-                            className="text-2xl font-bold break-words text-kala-navy"
-                        >
-                            {product.name}
-                        </h1>
+                        <div className="flex items-start justify-between gap-3">
+                            <h1
+                                id="product-name"
+                                className="min-w-0 text-2xl font-bold break-words text-kala-navy"
+                            >
+                                {product.name}
+                            </h1>
+                            <WishlistButton
+                                productId={product.id}
+                                active={isWishlisted(product.id)}
+                                size="lg"
+                                className="mt-0.5 border border-kala-field-border/70"
+                            />
+                        </div>
                         <p className="flex items-center gap-1.5 text-sm text-kala-muted">
                             {product.ratingCount > 0 ? (
                                 <>

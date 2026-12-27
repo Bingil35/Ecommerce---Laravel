@@ -31,6 +31,18 @@ class ProductSearch
      */
     public function apply(Builder $query, array $filters, Collection $categories): Builder
     {
+        return $this->sort($this->filter($query, $filters, $categories), $filters['sort']);
+    }
+
+    /**
+     * Chỉ áp bộ lọc (không sắp xếp), để nơi khác như wishlist (SCRUM-88) dùng chung định nghĩa
+     * từ khóa, giá và còn hàng với danh sách công khai rồi tự sắp xếp theo cách của mình.
+     *
+     * @param  SearchFilters  $filters
+     * @param  Collection<int, stdClass>  $categories  cây danh mục đang bật từ ProductCatalog::categories()
+     */
+    public function filter(Builder $query, array $filters, Collection $categories): Builder
+    {
         // Mỗi từ khóa phải có trong tên (AND), so khớp theo collation của cơ sở dữ liệu.
         foreach ($filters['q'] as $term) {
             $query->whereRaw("products.name like ? escape '".self::LIKE_ESCAPE."'", ['%'.$this->escapeLike($term).'%']);
@@ -81,7 +93,7 @@ class ProductSearch
             $query->where('products.is_featured', $filters['featured']);
         }
 
-        return $this->sort($query, $filters['sort']);
+        return $query;
     }
 
     /** Mọi kiểu sắp xếp kết thúc bằng products.id để thứ tự xác định tuyệt đối giữa các trang. */
@@ -116,7 +128,7 @@ class ProductSearch
     }
 
     /** Giá công khai của sản phẩm: giá thấp nhất trong các biến thể đang bán (khớp price của PublicStorefront). */
-    private function minPrice(?Builder $query = null): Builder
+    public function minPrice(?Builder $query = null): Builder
     {
         $query = ($query ?? DB::query())->from('product_variants as pv');
 

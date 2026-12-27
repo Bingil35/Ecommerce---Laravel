@@ -5,27 +5,36 @@ import { cn } from '@/lib/utils';
 const base =
     'inline-flex h-9 min-w-9 items-center justify-center rounded-full px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-kala-blue disabled:pointer-events-none disabled:opacity-40';
 
-/** Phân trang số: Trước 1 … 4 5 6 … 20 Sau. Ẩn khi chỉ có một trang. */
+/**
+ * Phân trang số: Trước 1 … 4 5 6 … 20 Sau. Ẩn khi chỉ có một trang. disabled khóa mọi nút, ví dụ khi
+ * đang tải lại dữ liệu mà số trang có thể đã đổi.
+ */
 export function Pagination({
     page,
     lastPage,
     onPage,
+    disabled = false,
 }: {
     page: number;
     lastPage: number;
     onPage: (page: number) => void;
+    disabled?: boolean;
 }) {
     if (lastPage <= 1) {
         return null;
     }
 
     return (
-        <nav aria-label="Phân trang" className="flex justify-center pt-2">
+        <nav
+            aria-label="Phân trang"
+            aria-busy={disabled || undefined}
+            className="flex justify-center pt-2"
+        >
             <ul className="flex flex-wrap items-center justify-center gap-1">
                 <li>
                     <button
                         type="button"
-                        disabled={page <= 1}
+                        disabled={disabled || page <= 1}
                         onClick={() => onPage(page - 1)}
                         className={cn(
                             base,
@@ -50,6 +59,7 @@ export function Pagination({
                                     item === page ? 'page' : undefined
                                 }
                                 aria-label={`Trang ${item}`}
+                                disabled={disabled}
                                 onClick={() => onPage(item)}
                                 className={cn(
                                     base,
@@ -66,7 +76,7 @@ export function Pagination({
                 <li>
                     <button
                         type="button"
-                        disabled={page >= lastPage}
+                        disabled={disabled || page >= lastPage}
                         onClick={() => onPage(page + 1)}
                         className={cn(
                             base,
