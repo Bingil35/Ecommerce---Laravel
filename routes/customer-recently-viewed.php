@@ -1,10 +1,14 @@
 <?php
 
 use App\Http\Controllers\Api\Customer\RecentlyViewedController;
+use App\Http\Controllers\RecentlyViewedPageController;
 use Illuminate\Support\Facades\Route;
 
 // Sản phẩm đã xem gần đây của khách (SCRUM-86/87). Nạp qua web.php: dùng session và CSRF, không cần token.
 // Route dùng productId nên không lộ id dòng; productId sai định dạng UUID trả 404 như các route khác.
+Route::middleware(['auth', 'active', 'verified', 'role:CUSTOMER'])
+    ->get('recently-viewed', RecentlyViewedPageController::class)->name('recently-viewed');
+
 Route::middleware(['auth', 'active', 'verified', 'role:CUSTOMER'])
     ->prefix('api/customer/recently-viewed')
     ->name('api.customer.recently-viewed.')

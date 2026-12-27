@@ -23,7 +23,7 @@ class RecentlyViewedController extends Controller
     public function index(ListRecentlyViewedRequest $request, #[CurrentUser] User $user): JsonResponse
     {
         return ApiResponse::success('Lấy sản phẩm đã xem gần đây thành công.',
-            $this->history->list($user, $request->limit()));
+            $this->history->list($user, $request->limit(), $request->terms(), $request->sort()));
     }
 
     /** POST: mỗi lần gọi đều cập nhật thời điểm xem, luôn 204. */
