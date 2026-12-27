@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Responses\ApiResponse;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -31,7 +32,7 @@ class CouponRestrictionController
             ? DB::table('coupon_restriction_audits as a')->leftJoin('users as u', 'u.id', '=', 'a.user_id')
                 ->select('a.*', 'u.name', 'u.email')->orderByDesc('a.id')
             : DB::table('users as u')->where('u.coupon_restricted', true)
-                ->select('u.id', 'u.id as user_id', 'u.name', 'u.email', 'u.coupon_restriction_reason as reason', 'u.coupon_restricted_at as restricted_at')
+                ->select('u.id', 'u.id as user_id', 'u.name', 'u.email', 'u.coupon_restriction_reason as reason', 'u.coupon_restricted_at as restricted_at', 'u.coupon_restricted_by as restricted_by')
                 ->orderByDesc('u.coupon_restricted_at')->orderByDesc('u.id');
         if (isset($filters['userId'])) {
             $query->where($history ? 'a.user_id' : 'u.id', $filters['userId']);
@@ -50,6 +51,38 @@ class CouponRestrictionController
         return Inertia::render('admin/coupon-restrictions', compact('rows', 'history', 'search'));
     }
 
+    public function store(Request $request): JsonResponse|RedirectResponse
+    {
+        $input = $request->validate([
+            'email' => 'required|string|email|max:255',
+            'reason' => 'required|string|max:500',
+        ]);
+        DB::transaction(function () use ($request, $input) {
+            $target = User::query()->where('email', $input['email'])->lockForUpdate()->first();
+            if (! $target || ! $target->hasRole('CUSTOMER') || $target->hasRole('ADMIN')) {
+                throw ValidationException::withMessages(['email' => 'Không tìm thấy tài khoản khách hàng phù hợp.']);
+            }
+            if ($target->coupon_restricted) {
+                throw ValidationException::withMessages(['email' => 'Tài khoản này đang bị hạn chế voucher.']);
+            }
+            $target->forceFill([
+                'coupon_restricted' => true,
+                'coupon_restricted_at' => now(),
+                'coupon_restricted_by' => $request->user()->getKey(),
+                'coupon_restriction_reason' => $input['reason'],
+                'coupon_restriction_reviewed_at' => null,
+                'coupon_restriction_reviewed_by' => null,
+            ])->save();
+        }, 3);
+
+        if ($request->is('api/*') || $request->expectsJson()) {
+            return ApiResponse::success('Đã hạn chế sử dụng voucher.');
+        }
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Đã hạn chế sử dụng voucher.']);
+
+        return to_route('admin.coupon-restrictions.index');
+    }
+
     public function release(Request $request, int $user): JsonResponse|RedirectResponse
     {
         $admin = $request->user()->getKey();
@@ -60,7 +93,7 @@ class CouponRestrictionController
             }
             $now = now();
             DB::table('coupon_restriction_audits')->insert([
-                'user_id' => $user, 'reason' => $target->coupon_restriction_reason,
+                'user_id' => $user, 'reason' => $target->coupon_restriction_reason, 'restricted_by' => $target->coupon_restricted_by,
                 'restricted_at' => $target->coupon_restricted_at, 'reviewed_by' => $admin, 'reviewed_at' => $now,
             ]);
             DB::table('users')->where('id', $user)->update([

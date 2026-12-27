@@ -5,7 +5,12 @@ import type { InventoryPage } from '@/components/inventory/pagination';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useFlashToast } from '@/hooks/use-flash-toast';
-import { audits, index, release } from '@/routes/admin/coupon-restrictions';
+import {
+    audits,
+    index,
+    release,
+    store,
+} from '@/routes/admin/coupon-restrictions';
 
 type Row = {
     id: number;
@@ -14,6 +19,7 @@ type Row = {
     email: string | null;
     reason: string | null;
     restricted_at: string | null;
+    restricted_by: number | null;
     reviewed_at?: string;
     reviewed_by?: number;
 };
@@ -31,6 +37,7 @@ export default function Restrictions({
     const [term, setTerm] = useState(search);
     const [loading, setLoading] = useState(false);
     const form = useForm({});
+    const restriction = useForm({ email: '', reason: '' });
     const [error, setError] = useState('');
     function lift(row: Row) {
         if (!window.confirm('Gỡ hạn chế voucher cho ' + row.email + '?'))
@@ -38,6 +45,15 @@ export default function Restrictions({
         setError('');
         form.put(release.url(row.user_id), {
             preserveScroll: true,
+            onSuccess: () => {
+                restriction.clearErrors();
+                if (
+                    restriction.data.email.trim().toLowerCase() ===
+                    row.email?.toLowerCase()
+                ) {
+                    restriction.reset();
+                }
+            },
             onError: (errors) =>
                 setError(Object.values(errors)[0] || 'Không thể gỡ hạn chế.'),
         });
@@ -58,6 +74,84 @@ export default function Restrictions({
                     <Link href={audits()}>Lịch sử gỡ hạn chế</Link>
                 </Button>
             </nav>
+            {!history && (
+                <details className="rounded-lg border p-4">
+                    <summary className="cursor-pointer font-medium">
+                        Thêm hạn chế voucher
+                    </summary>
+                    <form
+                        className="mt-4 grid max-w-xl gap-3"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            if (
+                                restriction.processing ||
+                                !window.confirm(
+                                    'Hạn chế sử dụng voucher cho ' +
+                                        restriction.data.email.trim() +
+                                        '?',
+                                )
+                            )
+                                return;
+                            setError('');
+                            restriction.post(store.url(), {
+                                onSuccess: () => {
+                                    restriction.reset();
+                                    setTerm('');
+                                },
+                            });
+                        }}
+                    >
+                        <label className="grid gap-1 text-sm">
+                            Email khách hàng
+                            <Input
+                                type="email"
+                                required
+                                maxLength={255}
+                                value={restriction.data.email}
+                                onChange={(e) =>
+                                    restriction.setData('email', e.target.value)
+                                }
+                            />
+                        </label>
+                        <label className="grid gap-1 text-sm">
+                            Lý do hạn chế
+                            <Input
+                                required
+                                maxLength={500}
+                                value={restriction.data.reason}
+                                onChange={(e) =>
+                                    restriction.setData(
+                                        'reason',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                        </label>
+                        {Object.entries(restriction.errors).map(
+                            ([field, message]) => (
+                                <p
+                                    key={field}
+                                    className="text-sm text-destructive"
+                                    role="alert"
+                                >
+                                    {message}
+                                </p>
+                            ),
+                        )}
+                        <Button
+                            className="w-fit"
+                            disabled={
+                                restriction.processing ||
+                                !restriction.data.reason.trim()
+                            }
+                        >
+                            {restriction.processing
+                                ? 'Đang xử lý…'
+                                : 'Hạn chế voucher'}
+                        </Button>
+                    </form>
+                </details>
+            )}
             <form
                 className="flex max-w-lg gap-2"
                 onSubmit={(event) => {
@@ -123,6 +217,11 @@ export default function Restrictions({
                                     </td>
                                     <td>
                                         {row.restricted_at ?? 'Chưa ghi nhận'}
+                                        {row.restricted_by && (
+                                            <div>
+                                                Admin #{row.restricted_by}
+                                            </div>
+                                        )}
                                     </td>
                                     <td>
                                         {history ? (

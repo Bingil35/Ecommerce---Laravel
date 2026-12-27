@@ -93,7 +93,10 @@ class CheckoutApiTest extends TestCase
         $this->coupon($this->wood, 'GIAM10', ['discount_type' => 'PERCENTAGE', 'discount_value' => 10]);
         $codes = [$this->wood->id => 'GIAM10'];
         $this->preview(['ban'], $codes)->assertOk()->assertJsonPath('data.shops.0.voucher.code', 'GIAM10');
-        DB::table('users')->where('id', $this->buyer->id)->update(['coupon_restricted' => true]);
+        $admin = User::factory()->create();
+        $admin->assignRole('ADMIN');
+        $this->actingAs($admin)->postJson('/api/admin/coupon-restrictions', ['email' => $this->buyer->email, 'reason' => 'Abuse'])->assertOk();
+        $this->actingAs($this->buyer);
         $before = $this->snapshot();
         $this->place(['ban'], ['coupons' => $codes])->assertUnprocessable()->assertJsonValidationErrors('coupons.'.$this->wood->id);
         $this->assertSame($before, $this->snapshot());

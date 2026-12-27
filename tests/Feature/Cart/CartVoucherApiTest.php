@@ -40,10 +40,14 @@ class CartVoucherApiTest extends TestCase
     public function test_restricted_customers_cannot_validate_or_list_codes_until_released(): void
     {
         $this->coupon($this->shop, 'SALE10');
-        $this->buyer->forceFill(['coupon_restricted' => true])->save();
+        $admin = User::factory()->create();
+        $admin->assignRole('ADMIN');
+        $this->actingAs($admin)->postJson('/api/admin/coupon-restrictions', ['email' => $this->buyer->email, 'reason' => 'Abuse'])->assertOk();
+        $this->buyer->refresh();
         $this->check('SALE10')->assertUnprocessable()->assertJsonValidationErrors('code');
         $this->getJson('/api/customer/coupons')->assertOk()->assertJsonCount(0, 'data');
-        $this->buyer->forceFill(['coupon_restricted' => false])->save();
+        $this->actingAs($admin)->putJson('/api/admin/coupon-restrictions/'.$this->buyer->id.'/release')->assertOk();
+        $this->buyer->refresh();
         $this->check('SALE10')->assertOk();
     }
 

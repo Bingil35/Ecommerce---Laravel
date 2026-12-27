@@ -45,7 +45,7 @@ use InvalidArgumentException;
  */
 #[Appends(['avatar'])]
 #[Fillable(['name', 'email', 'password'])]
-#[Hidden(['coupon_restricted', 'coupon_restricted_at', 'coupon_restriction_reason', 'coupon_restriction_reviewed_at', 'coupon_restriction_reviewed_by', 'password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Hidden(['coupon_restricted_by', 'coupon_restricted', 'coupon_restricted_at', 'coupon_restriction_reason', 'coupon_restriction_reviewed_at', 'coupon_restriction_reviewed_by', 'password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */

@@ -5,6 +5,7 @@ namespace Tests\Feature\Admin;
 use App\Models\Coupon;
 use App\Models\Shop;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -43,6 +44,45 @@ class PlatformVoucherTest extends TestCase
         $this->deleteJson(self::ROOT.'/'.$id, ['revision' => 2])->assertOk()->assertJsonPath('data.status', 'INACTIVE');
         $this->assertDatabaseCount('platform_coupon_audits', 3);
         $this->assertDatabaseHas('platform_coupon_audits', ['coupon_id' => $id, 'admin_id' => $admin->id, 'revision' => 3]);
+    }
+
+    public function test_codes_are_unique_per_issuer_in_api_and_database(): void
+    {
+        $admin = $this->admin();
+        $data = ['code' => 'sale10', 'discountType' => 'PERCENTAGE', 'discountValue' => 10, 'status' => 'ACTIVE',
+            'startAt' => now()->subDay()->toIso8601String(), 'endAt' => now()->addDay()->toIso8601String()];
+        foreach (range(1, 2) as $index) {
+            $owner = User::factory()->create();
+            $owner->assignRole('SHOP_OWNER');
+            Shop::factory()->active()->create(['owner_user_id' => $owner->id]);
+            $this->actingAs($owner)->postJson('/api/shop-owner/coupons', $data)->assertCreated();
+            $this->postJson('/api/shop-owner/coupons', $data)->assertUnprocessable()->assertJsonValidationErrors('code');
+            if ($index === 1) {
+                $this->actingAs($admin)->postJson(self::ROOT, $data)->assertCreated();
+                $this->postJson(self::ROOT, $data)->assertUnprocessable()->assertJsonValidationErrors('code');
+            }
+        }
+        $this->assertDatabaseCount('coupons', 3);
+        $this->expectException(UniqueConstraintViolationException::class);
+        Coupon::create(['scope' => 'PLATFORM', 'code' => 'SALE10', 'discount_type' => 'PERCENTAGE', 'discount_value' => 5]);
+    }
+
+    public function test_admin_restricts_customers_only_and_preserves_each_review(): void
+    {
+        $buyer = User::factory()->create();
+        $buyer->assignRole('CUSTOMER');
+        $data = ['email' => $buyer->email, 'reason' => 'Repeated abuse'];
+        $this->actingAs($buyer)->postJson(self::REVIEWS, $data)->assertForbidden();
+        $admin = $this->admin();
+        $this->postJson(self::REVIEWS, ['email' => $admin->email] + $data)->assertJsonValidationErrors('email');
+        $this->postJson(self::REVIEWS, ['reason' => '  '] + $data)->assertJsonValidationErrors('reason');
+        $this->postJson(self::REVIEWS, $data)->assertOk();
+        $this->postJson(self::REVIEWS, ['reason' => 'Overwrite'] + $data)->assertJsonValidationErrors('email');
+        $this->assertTrue($buyer->refresh()->coupon_restricted);
+        $this->putJson(self::REVIEWS.'/'.$buyer->id.'/release')->assertOk();
+        $this->assertDatabaseHas('coupon_restriction_audits', ['user_id' => $buyer->id, 'reason' => 'Repeated abuse', 'restricted_by' => $admin->id]);
+        $this->postJson(self::REVIEWS, ['reason' => 'New case'] + $data)->assertOk();
+        $this->assertDatabaseHas('users', ['id' => $buyer->id, 'coupon_restriction_reason' => 'New case', 'coupon_restriction_reviewed_at' => null]);
     }
 
     public function test_only_admin_can_release_and_history_survives_release(): void

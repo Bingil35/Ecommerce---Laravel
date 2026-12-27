@@ -15,6 +15,7 @@ Route::middleware(['auth', 'active', 'verified', 'role:ADMIN'])->group(function 
             Route::put('coupons/{coupon}', [VoucherController::class, 'update'])->whereUuid('coupon')->name('coupons.update');
             Route::delete('coupons/{coupon}', [VoucherController::class, 'destroy'])->whereUuid('coupon')->name('coupons.destroy');
             Route::get('coupon-restrictions', [CouponRestrictionController::class, 'index'])->name('coupon-restrictions.index');
+            Route::post('coupon-restrictions', [CouponRestrictionController::class, 'store'])->name('coupon-restrictions.store');
             Route::get('coupon-restrictions/audits', [CouponRestrictionController::class, 'audits'])->name('coupon-restrictions.audits');
             Route::put('coupon-restrictions/{user}/release', [CouponRestrictionController::class, 'release'])->whereNumber('user')->name('coupon-restrictions.release');
             Route::get('users', [UserManagementController::class, 'index'])->name('users.index');
