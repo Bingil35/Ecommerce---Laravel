@@ -1,12 +1,23 @@
 import { Link } from '@inertiajs/react';
-import { Flame, Heart, Star } from 'lucide-react';
+import { Flame, Star } from 'lucide-react';
 import { useState } from 'react';
+import { WishlistButton } from '@/components/storefront/wishlist-button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { discountPercent, formatNumber, formatPrice } from '@/lib/storefront';
 import { show } from '@/routes/products';
 import type { PublicProduct } from '@/types';
 
-export function ProductCard({ product }: { product: PublicProduct }) {
+/**
+ * wishlisted: trạng thái yêu thích do danh sách chứa card lấy theo lô (ProductGrid); null là chưa biết
+ * (nút tim khóa lại cho tới khi biết).
+ */
+export function ProductCard({
+    product,
+    wishlisted = false,
+}: {
+    product: PublicProduct;
+    wishlisted?: boolean | null;
+}) {
     const discount = discountPercent(product.price, product.comparePrice);
     // Ảnh hỏng thì đổi sang khung chữ đúng một lần, không tải lại để tránh lặp vô hạn.
     const [imageFailed, setImageFailed] = useState(false);
@@ -40,14 +51,11 @@ export function ProductCard({ product }: { product: PublicProduct }) {
                         <span className="sr-only">Sản phẩm nổi bật</span>
                     </span>
                 )}
-                {/* Yêu thích thuộc story khác: chưa gọi API. */}
-                <button
-                    type="button"
-                    aria-label="Thêm vào yêu thích"
-                    className="absolute top-2 right-2 z-10 flex size-8 items-center justify-center rounded-full bg-white text-kala-navy shadow-sm outline-none hover:text-red-500 focus-visible:ring-2 focus-visible:ring-kala-blue"
-                >
-                    <Heart className="size-4" />
-                </button>
+                <WishlistButton
+                    productId={product.id}
+                    active={wishlisted}
+                    className="absolute top-2 right-2 z-10"
+                />
                 {discount !== null && (
                     <span className="absolute bottom-2 left-2 rounded bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold text-rose-600">
                         -{discount}%

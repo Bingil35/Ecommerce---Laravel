@@ -4,6 +4,7 @@ import {
     ChevronLeft,
     ChevronRight,
     ImageOff,
+    MessageSquareText,
     Package,
 } from 'lucide-react';
 import {
@@ -16,13 +17,15 @@ import { cn } from '@/lib/utils';
 import { products } from '@/routes';
 import { orders as ordersPage } from '@/routes/account';
 import { show } from '@/routes/account/orders';
-import type { OrderPage, OrderStatus } from '@/types';
+import { show as productPage } from '@/routes/products';
+import type { OrderPage, OrderStatus, ReviewNotification } from '@/types';
 
 export default function Orders({
     orders,
     status,
     statuses,
     updates,
+    reviewUpdates,
 }: {
     orders: OrderPage;
     status: OrderStatus | null;
@@ -34,6 +37,7 @@ export default function Orders({
         content: string;
         createdAt: string | null;
     }[];
+    reviewUpdates: ReviewNotification[];
 }) {
     const { page, lastPage, total } = orders.pagination;
     const href = (target: { status?: OrderStatus | null; page?: number }) =>
@@ -97,6 +101,59 @@ export default function Orders({
                                         </Link>
                                     </li>
                                 ))}
+                            </ul>
+                        </section>
+                    )}
+
+                    {reviewUpdates.length > 0 && (
+                        <section
+                            aria-label="Phản hồi đánh giá"
+                            className="rounded-xl bg-white px-4 py-3"
+                        >
+                            <h2 className="flex items-center gap-2 font-semibold text-kala-navy">
+                                <MessageSquareText
+                                    className="size-4 text-kala-blue"
+                                    aria-hidden="true"
+                                />{' '}
+                                Phản hồi đánh giá
+                            </h2>
+                            <ul className="mt-2 divide-y divide-kala-field-border/60">
+                                {reviewUpdates.map((update) => {
+                                    const body = (
+                                        <>
+                                            <span className="flex flex-wrap items-baseline justify-between gap-x-4">
+                                                <span className="font-medium text-kala-blue">
+                                                    {update.title}
+                                                </span>
+                                                <span className="text-xs text-kala-muted">
+                                                    {formatDateTime(
+                                                        update.createdAt,
+                                                    )}
+                                                </span>
+                                            </span>
+                                            <span className="text-kala-navy">
+                                                {update.content}
+                                            </span>
+                                        </>
+                                    );
+
+                                    return (
+                                        <li key={update.id}>
+                                            {update.product.slug ? (
+                                                <Link
+                                                    href={`${productPage.url(update.product.slug)}#product-reviews`}
+                                                    className="block rounded py-2 text-sm hover:bg-kala-page"
+                                                >
+                                                    {body}
+                                                </Link>
+                                            ) : (
+                                                <div className="py-2 text-sm">
+                                                    {body}
+                                                </div>
+                                            )}
+                                        </li>
+                                    );
+                                })}
                             </ul>
                         </section>
                     )}

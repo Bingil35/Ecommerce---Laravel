@@ -4,6 +4,7 @@ import {
     CircleCheck,
     LoaderCircle,
     MapPin,
+    Star,
     Store,
     XCircle,
 } from 'lucide-react';
@@ -15,6 +16,8 @@ import {
     PAYMENT_LABELS,
     formatDateTime,
 } from '@/components/storefront/order-status-badge';
+import { ReviewDialog } from '@/components/storefront/review-dialog';
+import type { ReviewTarget } from '@/components/storefront/review-dialog';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,6 +36,7 @@ import { show as productPage } from '@/routes/products';
 import type { OrderDetail } from '@/types';
 
 type Suborder = OrderDetail['suborders'][number];
+type Item = Suborder['items'][number];
 
 const QUICK_REASONS = [
     'Đổi ý, không muốn mua nữa',
@@ -43,6 +47,7 @@ const QUICK_REASONS = [
 
 export default function Order({ order }: { order: OrderDetail }) {
     const [cancelling, setCancelling] = useState<Suborder | null>(null);
+    const [reviewing, setReviewing] = useState<ReviewTarget | null>(null);
     // Đơn con đang có yêu cầu hủy/xác nhận chạy. Mỗi phản hồi thay cả đơn tổng, nên trong lúc chờ
     // khóa nút của mọi đơn con để phản hồi cũ không ghi đè trạng thái mới hơn.
     const [busy, setBusy] = useState<string | null>(null);
@@ -137,6 +142,16 @@ export default function Order({ order }: { order: OrderDetail }) {
                             locked={busy !== null}
                             onCancel={() => setCancelling(suborder)}
                             onConfirm={() => void confirm(suborder)}
+                            onReview={(item) => {
+                                if (item.variantId) {
+                                    setReviewing({
+                                        suborderId: suborder.id,
+                                        variantId: item.variantId,
+                                        productName: item.productName,
+                                        shopName: suborder.shop.name,
+                                    });
+                                }
+                            }}
                         />
                     ))}
                 </section>
@@ -153,6 +168,17 @@ export default function Order({ order }: { order: OrderDetail }) {
                     update(next, `Đã hủy đơn của ${shopName}.`);
                 }}
             />
+
+            <ReviewDialog
+                target={reviewing}
+                onClose={() => setReviewing(null)}
+                onReviewed={() => {
+                    setReviewing(null);
+                    toast.success('Cảm ơn bạn đã đánh giá sản phẩm.');
+                    // Tải lại đơn để dòng hàng chuyển sang "Đã đánh giá".
+                    router.reload({ only: ['order'] });
+                }}
+            />
         </>
     );
 }
@@ -163,12 +189,14 @@ function SuborderCard({
     locked,
     onCancel,
     onConfirm,
+    onReview,
 }: {
     suborder: Suborder;
     confirming: boolean;
     locked: boolean;
     onCancel: () => void;
     onConfirm: () => void;
+    onReview: (item: Item) => void;
 }) {
     return (
         <section
@@ -210,8 +238,29 @@ function SuborderCard({
                                 {formatPrice(item.price)} × {item.quantity}
                             </span>
                         </span>
-                        <span className="shrink-0 font-medium text-kala-navy">
-                            {formatPrice(item.lineTotal)}
+                        <span className="flex shrink-0 flex-col items-end gap-1">
+                            <span className="font-medium text-kala-navy">
+                                {formatPrice(item.lineTotal)}
+                            </span>
+                            {item.review ? (
+                                <span className="inline-flex items-center gap-1 text-xs text-kala-muted">
+                                    Đã đánh giá {item.review.rating}
+                                    <Star
+                                        className="size-3.5 fill-amber-400 text-amber-400"
+                                        aria-label="sao"
+                                    />
+                                </span>
+                            ) : (
+                                item.canReview && (
+                                    <button
+                                        type="button"
+                                        onClick={() => onReview(item)}
+                                        className="rounded-full border border-kala-blue px-3 py-1 text-xs font-medium text-kala-blue outline-none hover:bg-kala-panel focus-visible:ring-2 focus-visible:ring-kala-blue"
+                                    >
+                                        Đánh giá
+                                    </button>
+                                )
+                            )}
                         </span>
                     </li>
                 ))}

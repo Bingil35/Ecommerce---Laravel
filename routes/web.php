@@ -73,3 +73,5 @@ require __DIR__.'/customer-cart.php';
 require __DIR__.'/customer-wishlist.php';
 require __DIR__.'/customer-orders.php';
 require __DIR__.'/shop-orders.php';
+require __DIR__.'/customer-reviews.php';
+require __DIR__.'/shop-reviews.php';

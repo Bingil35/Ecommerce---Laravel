@@ -19,7 +19,7 @@ use stdClass;
  * Mọi truy vấn đều lọc theo orders.user_id của người đang đăng nhập; đơn của người khác trả 404.
  * Tồn kho: đặt hàng chỉ giữ hàng; hủy thì trả lại phần giữ; khách xác nhận đã nhận thì trừ hẳn tồn.
  *
- * @phpstan-type OrderItem array{productName: string, productSlug: string|null, thumbnailUrl: string|null, sku: string|null, price: string, quantity: int, lineTotal: string}
+ * @phpstan-type OrderItem array{productName: string, variantId: string|null, productSlug: string|null, thumbnailUrl: string|null, sku: string|null, price: string, quantity: int, lineTotal: string}
  * @phpstan-type HistoryEntry array{oldStatus: mixed, newStatus: string, newStatusLabel: string, note: mixed, actor: string, createdAt: string|null}
  */
 class CustomerOrders
@@ -97,6 +97,9 @@ class CustomerOrders
             ->first(['recipient_name', 'recipient_phone', 'recipient_city', 'ward', 'address_detail']);
         $vouchers = DB::table('ordercouponallocations as a')->join('coupons as c', 'c.id', '=', 'a.coupon_id')
             ->where('a.order_id', $order->id)->pluck('c.code', 'a.suborder_id');
+        // Đánh giá đã gửi cho từng dòng hàng (SCRUM-98), theo đơn con + biến thể.
+        $reviews = DB::table('productreviews')->where('user_id', $user->id)->whereIn('suborder_id', $this->ids($suborders))
+            ->get(['id', 'suborder_id', 'variant_id', 'rating'])->keyBy(fn (stdClass $review) => $review->suborder_id.'|'.$review->variant_id);
 
         return [
             'id' => (string) $order->id,
@@ -117,7 +120,10 @@ class CustomerOrders
                 'subtotal' => $this->money($suborder->subtotal),
                 'discountAmount' => $this->money($suborder->discount_amount),
                 'voucherCode' => $vouchers->get($suborder->id),
-                'items' => array_values($items->get($suborder->id, collect())->all()),
+                'items' => array_values($items->get($suborder->id, collect())->map(fn (array $item) => [
+                    ...$item,
+                    ...$this->reviewState($suborder, $item['variantId'] ?? null, $reviews),
+                ])->all()),
                 'history' => array_values($history->get($suborder->id, collect())->all()),
             ])->all()),
         ];
@@ -299,6 +305,22 @@ class CustomerOrders
     }
 
     /**
+     * Khách đánh giá được dòng hàng của đơn con đã giao, khi biến thể còn tồn tại và chưa đánh giá (SCRUM-98).
+     *
+     * @param  Collection<array-key, stdClass>  $reviews
+     * @return array{canReview: bool, review: array{id: string, rating: int}|null}
+     */
+    private function reviewState(stdClass $suborder, mixed $variantId, Collection $reviews): array
+    {
+        $review = is_string($variantId) ? $reviews->get($suborder->id.'|'.$variantId) : null;
+
+        return [
+            'canReview' => $review === null && is_string($variantId) && $suborder->status === OrderStatus::Delivered->value,
+            'review' => $review === null ? null : ['id' => (string) $review->id, 'rating' => (int) $review->rating],
+        ];
+    }
+
+    /**
      * Dòng hàng theo đơn con; ảnh và đường dẫn lấy từ sản phẩm hiện tại nếu còn.
      *
      * @param  list<string>  $suborderIds
@@ -310,10 +332,11 @@ class CustomerOrders
             ->leftJoin('product_variants as v', 'v.id', '=', 'd.variant_id')
             ->leftJoin('products as p', 'p.id', '=', 'v.product_id')
             ->whereIn('d.suborder_id', $suborderIds)->orderBy('d.product_name')->orderBy('d.id')
-            ->get(['d.suborder_id', 'd.product_name', 'd.price', 'd.quantity', 'd.discount_amount', 'd.total_amount', 'v.sku', 'p.slug', 'p.thumbnail_url'])
+            ->get(['d.suborder_id', 'd.variant_id', 'd.product_name', 'd.price', 'd.quantity', 'd.discount_amount', 'd.total_amount', 'v.sku', 'v.product_id', 'p.slug', 'p.thumbnail_url'])
             ->groupBy('suborder_id')
             ->map(fn (Collection $lines) => $lines->map(fn (stdClass $line) => [
                 'productName' => (string) $line->product_name,
+                'variantId' => is_string($line->variant_id) && $line->product_id !== null ? $line->variant_id : null,
                 'productSlug' => is_string($line->slug) ? $line->slug : null,
                 'thumbnailUrl' => is_string($line->thumbnail_url) ? $line->thumbnail_url : null,
                 'sku' => is_string($line->sku) ? $line->sku : null,

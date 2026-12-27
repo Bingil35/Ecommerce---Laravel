@@ -37,10 +37,11 @@ function fallbackMessage(status: number): string {
 /**
  * Gọi /api/customer/* bằng phiên đăng nhập và CSRF cookie (cùng domain).
  * Phiên hết hạn (401/419) thì về trang đăng nhập như các form khác.
+ * Phản hồi 204 (không có nội dung, như các DELETE của wishlist) trả undefined.
  */
 export async function cartRequest<T>(
     url: string,
-    method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
     body?: Record<string, unknown>,
 ): Promise<T> {
     let response: Response;
@@ -65,6 +66,10 @@ export async function cartRequest<T>(
         throw new CartApiError(
             'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
         );
+    }
+
+    if (response.status === 204) {
+        return undefined as T;
     }
 
     const payload = (await response.json().catch(() => null)) as {
