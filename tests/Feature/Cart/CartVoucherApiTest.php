@@ -37,6 +37,20 @@ class CartVoucherApiTest extends TestCase
         return $this->actingAs($this->buyer)->postJson('/api/customer/coupons/validate', ['shopId' => $shop ?? $this->shop->id, 'code' => $code]);
     }
 
+    public function test_restricted_customers_cannot_validate_or_list_codes_until_released(): void
+    {
+        $this->coupon($this->shop, 'SALE10');
+        $admin = User::factory()->create();
+        $admin->assignRole('ADMIN');
+        $this->actingAs($admin)->postJson('/api/admin/coupon-restrictions', ['email' => $this->buyer->email, 'reason' => 'Abuse'])->assertOk();
+        $this->buyer->refresh();
+        $this->check('SALE10')->assertUnprocessable()->assertJsonValidationErrors('code');
+        $this->getJson('/api/customer/coupons')->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($admin)->putJson('/api/admin/coupon-restrictions/'.$this->buyer->id.'/release')->assertOk();
+        $this->buyer->refresh();
+        $this->check('SALE10')->assertOk();
+    }
+
     public function test_a_valid_code_returns_the_discount_without_using_it(): void
     {
         $coupon = $this->coupon($this->shop, 'GIAM10', ['discount_type' => 'PERCENTAGE', 'discount_value' => 10, 'maximum_discount' => '20000']);
@@ -56,8 +70,8 @@ class CartVoucherApiTest extends TestCase
 
         return [
             'đã tắt' => [['status' => 'INACTIVE'], $generic],
-            'hết hạn' => [['end_at' => now()->subMinute()], $generic],
-            'chưa bắt đầu' => [['start_at' => now()->addDay()], $generic],
+            'hết hạn' => [['end_at' => now('UTC')->subMinute()], $generic],
+            'chưa bắt đầu' => [['start_at' => now('UTC')->addDay()], $generic],
             'hết lượt' => [['usage_limit' => 3, 'used_count' => 3], $generic],
             'chưa đủ đơn tối thiểu' => [['minimum_order' => '300000'], 'Mua thêm 50.000₫ để dùng mã này.'],
         ];

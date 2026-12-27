@@ -24,11 +24,11 @@ class VoucherController
 {
     public function index(ListVoucherRequest $request, ShopVouchers $service): JsonResponse|RedirectResponse|Response
     {
-        $shop = $service->ownedShop($this->actor($request));
+        $shop = $request->platform() ? null : $service->ownedShop($this->actor($request));
         $filters = $request->validated();
         $search = trim($filters['search'] ?? '');
         $status = $filters['status'] ?? '';
-        $query = Coupon::query()->where('shop_id', $shop->id)->where('scope', 'SHOP');
+        $query = Coupon::query()->where('shop_id', $shop?->id)->where('scope', $request->platform() ? 'PLATFORM' : 'SHOP');
         if ($search !== '') {
             // Treat SQL wildcard characters as text rather than a wider match.
             $query->whereRaw("code LIKE ? ESCAPE '!'", ['%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%']);
@@ -54,7 +54,7 @@ class VoucherController
         $coupons = $query->orderByDesc('created_at')->orderByDesc('id')->paginate(20)->withQueryString()
             ->through(fn (Coupon $coupon) => (new ShopVoucherResource($coupon))->resolve($request));
         if ($request->expectsJson()) {
-            return ApiResponse::success('Đã tải danh sách voucher của cửa hàng.', $coupons);
+            return ApiResponse::success('Đã tải danh sách voucher.', $coupons);
         }
         if ($coupons->currentPage() > $coupons->lastPage()) {
             return redirect()->to($coupons->url($coupons->lastPage()));
@@ -62,24 +62,24 @@ class VoucherController
 
         return Inertia::render('shop-owner/vouchers', [
             'coupons' => $coupons, 'filters' => ['search' => $search, 'status' => $status],
-            'shop' => ['name' => $shop->shop_name, 'status' => $shop->status->value],
-            'canManage' => $shop->status === ShopStatus::Active,
+            'shop' => $shop === null ? null : ['name' => $shop->shop_name, 'status' => $shop->status->value],
+            'canManage' => $shop === null || $shop->status === ShopStatus::Active,
         ]);
     }
 
     public function store(SaveVoucherRequest $request, ShopVouchers $service): JsonResponse|RedirectResponse
     {
-        return $this->change($request, fn () => $service->save($this->actor($request), $request->validated()), 'Đã tạo voucher.', 201);
+        return $this->change($request, fn () => $service->save($this->actor($request), $request->validated(), platform: $request->platform()), 'Đã tạo voucher.', 201);
     }
 
     public function update(SaveVoucherRequest $request, string $coupon, ShopVouchers $service): JsonResponse|RedirectResponse
     {
-        return $this->change($request, fn () => $service->save($this->actor($request), $request->validated(), $coupon), 'Đã cập nhật voucher.');
+        return $this->change($request, fn () => $service->save($this->actor($request), $request->validated(), $coupon, $request->platform()), 'Đã cập nhật voucher.');
     }
 
     public function destroy(DisableVoucherRequest $request, string $coupon, ShopVouchers $service): JsonResponse|RedirectResponse
     {
-        return $this->change($request, fn () => $service->disable($this->actor($request), $coupon, $request->integer('revision')), 'Đã vô hiệu hóa voucher.');
+        return $this->change($request, fn () => $service->disable($this->actor($request), $coupon, $request->integer('revision'), $request->platform()), 'Đã vô hiệu hóa voucher.');
     }
 
     /** @param Closure(): Coupon $action */
@@ -98,7 +98,7 @@ class VoucherController
         }
         Inertia::flash('toast', ['type' => 'success', 'message' => $message]);
 
-        return to_route('shop-owner.coupons.index');
+        return to_route($request->routeIs('admin.coupons.*') ? 'admin.coupons.index' : 'shop-owner.coupons.index');
     }
 
     private function actor(Request $request): User

@@ -88,6 +88,23 @@ class CheckoutApiTest extends TestCase
         ];
     }
 
+    public function test_restricted_buyer_can_only_checkout_without_a_coupon(): void
+    {
+        $this->coupon($this->wood, 'GIAM10', ['discount_type' => 'PERCENTAGE', 'discount_value' => 10]);
+        $codes = [$this->wood->id => 'GIAM10'];
+        $this->preview(['ban'], $codes)->assertOk()->assertJsonPath('data.shops.0.voucher.code', 'GIAM10');
+        $admin = User::factory()->create();
+        $admin->assignRole('ADMIN');
+        $this->actingAs($admin)->postJson('/api/admin/coupon-restrictions', ['email' => $this->buyer->email, 'reason' => 'Abuse'])->assertOk();
+        $this->actingAs($this->buyer);
+        $before = $this->snapshot();
+        $this->place(['ban'], ['coupons' => $codes])->assertUnprocessable()->assertJsonValidationErrors('coupons.'.$this->wood->id);
+        $this->assertSame($before, $this->snapshot());
+        $this->buyer->refresh();
+        $this->preview(['ban'], $codes)->assertOk()->assertJsonPath('data.shops.0.voucher', null);
+        $this->place(['ban'])->assertCreated();
+    }
+
     public function test_preview_recalculates_each_shop_with_its_voucher(): void
     {
         $this->coupon($this->wood, 'GIAM10', ['discount_type' => 'PERCENTAGE', 'discount_value' => 10]);
@@ -127,12 +144,17 @@ class CheckoutApiTest extends TestCase
 
     public function test_the_voucher_is_used_once_and_its_discount_is_split_across_lines_to_the_cent(): void
     {
+        $platform = $this->coupon($this->wood, 'GIAM10', ['shop_id' => null, 'scope' => 'PLATFORM']);
+        $other = $this->coupon($this->cloth, 'GIAM10');
         $coupon = $this->coupon($this->wood, 'GIAM10', ['discount_type' => 'PERCENTAGE', 'discount_value' => 10]);
 
         $this->place(['ban', 'ghe'], ['coupons' => [$this->wood->id => 'GIAM10']])->assertCreated()
             ->assertJsonPath('data.discountAmount', '25000.05')->assertJsonPath('data.total', '225000.45');
 
         $this->assertSame(1, $coupon->fresh()?->used_count);
+        $this->assertSame(0, $platform->fresh()?->used_count);
+        $this->assertSame(0, $other->fresh()?->used_count);
+        $this->assertDatabaseHas('couponredemtions', ['coupon_id' => $coupon->id]);
         $suborder = DB::table('suborders')->sole();
         $this->assertSame(1, DB::table('couponredemtions')->where('suborder_id', $suborder->id)->count());
         $this->assertEqualsWithDelta(25000.05, (float) DB::table('ordercouponallocations')->where('suborder_id', $suborder->id)->value('discount_amount'), 0.001);

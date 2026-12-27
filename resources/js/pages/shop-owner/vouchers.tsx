@@ -14,6 +14,7 @@ import { dateLabel, money, stateLabels } from '@/components/vouchers/types';
 import type { Voucher } from '@/components/vouchers/types';
 import VoucherForm from '@/components/vouchers/voucher-form';
 import { useFlashToast } from '@/hooks/use-flash-toast';
+import { index as platformIndex } from '@/routes/admin/coupons';
 import { index } from '@/routes/shop-owner/coupons';
 
 export default function Vouchers({
@@ -24,10 +25,11 @@ export default function Vouchers({
 }: {
     coupons: InventoryPage<Voucher>;
     filters: { search: string; status: string };
-    shop: { name: string; status: string };
+    shop: { name: string; status: string } | null;
     canManage: boolean;
 }) {
     useFlashToast();
+    const title = shop ? 'Voucher của shop' : 'Voucher toàn sàn';
     const [search, setSearch] = useState(filters.search);
     const [status, setStatus] = useState(filters.status);
     const [editing, setEditing] = useState<{ coupon: Voucher | null } | null>(
@@ -67,7 +69,7 @@ export default function Vouchers({
         event.preventDefault();
         setError('');
         router.get(
-            index().url,
+            shop ? index().url : platformIndex().url,
             { search, status },
             {
                 preserveScroll: true,
@@ -107,15 +109,17 @@ export default function Vouchers({
 
     return (
         <main className="flex min-w-0 flex-col gap-5 p-4 md:p-6">
-            <Head title="Voucher của shop" />
+            <Head title={title} />
             <header className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h1 className="flex items-center gap-2 text-2xl font-semibold">
                         <TicketPercent aria-hidden="true" />
-                        Voucher của shop
+                        {title}
                     </h1>
                     <p className="mt-1 text-sm text-muted-foreground">
-                        Quản lý ưu đãi của {shop.name}.
+                        {shop
+                            ? 'Quản lý ưu đãi của ' + shop.name + '.'
+                            : 'Quản lý mã giảm giá, thời hạn và hạn mức sử dụng trên toàn sàn.'}
                     </p>
                 </div>
                 <Button
@@ -181,7 +185,9 @@ export default function Vouchers({
                     <p className="rounded-lg border p-6 text-sm text-muted-foreground lg:col-span-2">
                         {filters.search || filters.status
                             ? 'Không có voucher phù hợp với bộ lọc.'
-                            : 'Cửa hàng chưa có voucher. Tạo ưu đãi đầu tiên để bắt đầu.'}
+                            : !shop
+                              ? 'Chưa có voucher toàn sàn. Tạo ưu đãi đầu tiên để bắt đầu.'
+                              : 'Cửa hàng chưa có voucher. Tạo ưu đãi đầu tiên để bắt đầu.'}
                     </p>
                 )}
                 {coupons.data.map((coupon) => (
@@ -296,6 +302,7 @@ export default function Vouchers({
                     <VoucherForm
                         key={editing.coupon?.id ?? 'new'}
                         coupon={editing.coupon}
+                        platform={!shop}
                         feedback={feedback}
                         close={closeDialog}
                     />
@@ -311,6 +318,7 @@ export default function Vouchers({
                     <DisableVoucher
                         key={disabling.id}
                         coupon={disabling}
+                        platform={!shop}
                         feedback={feedback}
                         close={closeDialog}
                     />

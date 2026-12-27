@@ -11,12 +11,17 @@ abstract class VoucherRequest extends FormRequest
 {
     public function expectsJson(): bool
     {
-        return $this->is('api/shop-owner/coupons*') || parent::expectsJson();
+        return $this->is('api/*') || parent::expectsJson();
+    }
+
+    public function platform(): bool
+    {
+        return $this->routeIs('admin.coupons.*', 'api.admin.coupons.*');
     }
 
     public function authorize(): bool
     {
-        return $this->user()?->hasRole('SHOP_OWNER') ?? false;
+        return $this->user()?->hasRole($this->platform() ? 'ADMIN' : 'SHOP_OWNER') ?? false;
     }
 
     /** @return array<string, string> */

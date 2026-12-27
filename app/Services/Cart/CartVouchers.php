@@ -29,6 +29,9 @@ class CartVouchers
      */
     public function available(User $user, ?string $shopId = null): array
     {
+        if ($user->coupon_restricted) {
+            return [];
+        }
         $subtotals = collect($this->cart->show($user)['shops'])->mapWithKeys(fn (array $shop) => [$shop['shop']['id'] => $shop['subtotal']]);
         $shops = $shopId === null ? $subtotals->keys()->all() : [$shopId];
 
@@ -49,6 +52,9 @@ class CartVouchers
      */
     public function check(User $user, string $shopId, string $code): array
     {
+        if ($user->coupon_restricted) {
+            throw ValidationException::withMessages(['code' => 'Tài khoản đang bị hạn chế sử dụng voucher.']);
+        }
         $subtotal = $this->cart->shopSubtotal($user, $shopId);
         ['coupon' => $coupon, 'discount' => $discount] = $this->quoteCode($shopId, $code, $subtotal);
 
@@ -71,8 +77,9 @@ class CartVouchers
      */
     public function quoteCode(string $shopId, string $code, string $subtotal): array
     {
-        $coupon = Coupon::query()->where('code', strtoupper(trim($code)))->where('scope', 'SHOP')->first();
-        if ($coupon === null || $coupon->shop_id !== $shopId) {
+        $coupon = Coupon::query()->where('scope', 'SHOP')->where('shop_id', $shopId)
+            ->where('code', strtoupper(trim($code)))->first();
+        if ($coupon === null) {
             throw ValidationException::withMessages(['code' => 'Mã voucher không tồn tại hoặc không áp dụng cho cửa hàng này.']);
         }
         if (VoucherMoney::cents($subtotal) === 0) {
