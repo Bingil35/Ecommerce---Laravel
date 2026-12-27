@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\DeleteChatAttachments;
 use App\Models\User;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -54,8 +56,8 @@ class ChatTest extends TestCase
         $this->getJson(self::START)->assertJsonPath('data.data.0.unread', 0);
         $this->actingAs($this->owner)->getJson(self::OWNER)->assertJsonPath('data.data.0.unread', 2);
         $this->getJson($this->url.'/messages')->assertJsonPath('data.items.0.text', 'Còn hàng không?');
-        $this->putJson($this->url.'/read', ['through' => $id])->assertOk();
-        $this->putJson($this->url.'/read', ['through' => $id])->assertOk();
+        $this->putJson($this->url.'/read', ['ids' => [$id]])->assertOk();
+        $this->putJson($this->url.'/read', ['ids' => [$id]])->assertOk();
         $this->getJson(self::OWNER)->assertJsonPath('data.data.0.unread', 1);
         $this->postJson($this->url.'/messages', ['type' => 'TEXT', 'content' => 'Còn'])->assertCreated();
         $this->actingAs($this->buyer)->getJson(self::START)->assertJsonPath('data.data.0.unread', 1);
@@ -72,10 +74,74 @@ class ChatTest extends TestCase
         }
         $page = $this->actingAs($this->owner)->getJson($this->url.'/messages')
             ->assertJsonCount(50, 'data.items')->assertJsonPath('data.more', true)->json('data.items');
-        $this->putJson($this->url.'/read', ['through' => $page[49]['id']])->assertOk();
+        $this->putJson($this->url.'/read', ['ids' => [$page[49]['id']]])->assertOk();
+        $this->getJson(self::OWNER)->assertJsonPath('data.data.0.unread', 50);
+        $this->putJson($this->url.'/read', ['ids' => array_column($page, 'id')])->assertOk();
         $this->getJson(self::OWNER)->assertJsonPath('data.data.0.unread', 1);
         $this->getJson($this->url.'/messages?before='.$page[0]['sequence'])
             ->assertJsonCount(1, 'data.items')->assertJsonPath('data.items.0.text', '1')->assertJsonPath('data.items.0.read', false);
+    }
+
+    public function test_chat_limits_are_independent_and_still_enforced(): void
+    {
+        $this->freezeTime();
+        $message = ['type' => 'TEXT', 'content' => 'hello'];
+        foreach (range(1, 14) as $i) {
+            $this->postJson($this->url.'/messages', $message)->assertCreated();
+        }
+        $upload = fn () => $this->postJson($this->url.'/attachments', ['file' => UploadedFile::fake()->create('clip.mp4', 1, 'video/mp4')]);
+        foreach (range(1, 15) as $i) {
+            $upload()->assertCreated();
+        }
+        $upload()->assertTooManyRequests();
+        $this->postJson(self::START, ['shopId' => $this->shop])->assertOk();
+        foreach (range(15, 60) as $i) {
+            $this->postJson($this->url.'/messages', $message)->assertCreated();
+        }
+        $this->postJson($this->url.'/messages', $message)->assertTooManyRequests();
+    }
+
+    public function test_cleanup_can_retry_a_partially_deleted_batch(): void
+    {
+        $paths = ['chat/first.png', 'chat/second.mp4'];
+        $disk = Storage::disk('local');
+        $disk->put($paths[1], 'video');
+        $broken = \Mockery::mock(FilesystemAdapter::class);
+        $broken->shouldReceive('delete')->with($paths[0])->once()->andReturn(true);
+        $broken->shouldReceive('delete')->with($paths[1])->once()->andReturn(false);
+        $broken->shouldReceive('exists')->with($paths[1])->once()->andReturn(true);
+        Storage::set('local', $broken);
+        $job = new DeleteChatAttachments($paths);
+        try {
+            $job->handle();
+            $this->fail('The worker must retry unsuccessful deletions.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('Unable to delete chat attachment.', $error->getMessage());
+        } finally {
+            Storage::set('local', $disk);
+        }
+        $job->handle();
+        $disk->assertMissing($paths);
+    }
+
+    public function test_customer_deletion_cleans_both_sides_only_after_commit(): void
+    {
+        foreach ([$this->owner, $this->buyer] as $user) {
+            $this->actingAs($user)->postJson($this->url.'/attachments', ['file' => UploadedFile::fake()->create('clip.mp4', 1, 'video/mp4')])->assertCreated();
+        }
+        $paths = DB::table('messages')->pluck('content')->all();
+        $disk = Storage::disk('local');
+        $disk->put('chat/other.png', 'other');
+        DB::beginTransaction();
+        $this->delete(route('profile.destroy'), ['password' => 'password'])->assertRedirect(route('home'));
+        $this->assertDatabaseCount('messages', 0);
+        $disk->assertExists($paths);
+        DB::rollBack();
+        $disk->assertExists($paths);
+        $this->assertDatabaseCount('messages', 2);
+        $this->actingAs($this->buyer)->delete(route('profile.destroy'), ['password' => 'password'])->assertRedirect(route('home'));
+        $disk->assertMissing($paths);
+        $disk->assertExists('chat/other.png');
     }
 
     public function test_files_are_private_and_scoped_to_each_conversation(): void
@@ -100,7 +166,7 @@ class ChatTest extends TestCase
         $this->getJson($this->url.'/messages')->assertNotFound();
         $this->get($rows[1]['file'])->assertNotFound();
         $this->postJson($this->url.'/messages', ['type' => 'TEXT', 'content' => 'hi'])->assertNotFound();
-        $this->putJson($this->url.'/read', ['through' => $rows[0]['id']])->assertNotFound();
+        $this->putJson($this->url.'/read', ['ids' => [$rows[0]['id']]])->assertNotFound();
         $this->postJson($this->url.'/attachments', ['file' => $image])->assertNotFound();
     }
 

@@ -4,7 +4,7 @@ import { isSessionExpired } from '@/lib/auth-form';
 export async function chatRequest<T>(
     url: string,
     method = 'GET',
-    body?: FormData | Record<string, string>,
+    body?: FormData | Record<string, string | string[]>,
 ): Promise<T> {
     const token =
         document.cookie

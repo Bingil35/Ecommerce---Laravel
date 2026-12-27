@@ -116,13 +116,12 @@ class ChatController
     public function read(Request $request, string $conversation): JsonResponse
     {
         $this->participant($conversation);
-        $data = $request->validate(['through' => 'required|uuid']);
-        $messages = DB::table('messages')->where('conversation_id', $conversation);
-        $last = (clone $messages)->where('id', $data['through'])->firstOrFail();
-        // A page only contains messages ending at the displayed watermark.
-        $ids = (clone $messages)->where('sequence', '<=', $last->sequence)
-            ->orderByDesc('sequence')->limit(self::PAGE_SIZE)->pluck('id');
-        $messages->whereIn('id', $ids)->where('sender_id', '<>', $this->actor()->id)
+        $data = $request->validate([
+            'ids' => 'required|array|min:1|max:'.self::PAGE_SIZE,
+            'ids.*' => 'required|uuid|distinct',
+        ]);
+        DB::table('messages')->where('conversation_id', $conversation)
+            ->whereIn('id', $data['ids'])->where('sender_id', '<>', $this->actor()->id)
             ->where('is_read', false)->update(['is_read' => true]);
 
         return ApiResponse::success('Đã đọc tin nhắn.');

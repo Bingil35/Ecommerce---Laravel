@@ -164,6 +164,7 @@ function Conversation({
     const [mode, setMode] = useState('TEXT');
     const [content, setContent] = useState('');
     const retry = useRef('');
+    const log = useRef<HTMLDivElement>(null);
     const end = useRef<HTMLDivElement>(null);
     const notify = useRef(refresh);
     useEffect(() => {
@@ -182,17 +183,6 @@ function Conversation({
                 if (!active) return;
                 setHistory(data);
                 setLoadingError('');
-                const last = data.items.at(-1);
-                if (
-                    last &&
-                    !document.hidden &&
-                    data.items.some((m) => !m.mine && !m.read)
-                ) {
-                    await chatRequest(read.url(id), 'PUT', {
-                        through: last.id,
-                    });
-                    if (active) notify.current();
-                }
             } catch (e) {
                 if (active) setLoadingError(reason(e));
             } finally {
@@ -210,6 +200,53 @@ function Conversation({
     useEffect(() => {
         end.current?.scrollIntoView({ block: 'nearest' });
     }, [lastId]);
+    useEffect(() => {
+        const container = log.current;
+        if (!container || !history) return;
+        let active = true;
+        // The viewport also clips messages outside the scrollable log.
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (!active || document.hidden) return;
+                const ids: string[] = [];
+                for (const entry of entries) {
+                    const message = entry.target.getAttribute('data-unread');
+                    if (
+                        message &&
+                        entry.isIntersecting &&
+                        entry.intersectionRatio > 0
+                    ) {
+                        ids.push(message);
+                        observer.unobserve(entry.target);
+                    }
+                }
+                if (ids.length) {
+                    void chatRequest(read.url(id), 'PUT', { ids })
+                        .then(() => {
+                            if (active) notify.current();
+                        })
+                        .catch((e) => {
+                            if (active) setLoadingError(reason(e));
+                        });
+                }
+            },
+            { threshold: [0, 0.01] },
+        );
+        function observe() {
+            observer.disconnect();
+            if (!document.hidden)
+                container
+                    ?.querySelectorAll('[data-unread]')
+                    .forEach((node) => observer.observe(node));
+        }
+        observe();
+        document.addEventListener('visibilitychange', observe);
+        return () => {
+            active = false;
+            observer.disconnect();
+            document.removeEventListener('visibilitychange', observe);
+        };
+    }, [id, history]);
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (busy) return;
@@ -250,6 +287,7 @@ function Conversation({
                 </p>
             )}
             <div
+                ref={log}
                 role="log"
                 className="h-[45vh] space-y-3 overflow-y-auto bg-muted/30 p-4"
             >
@@ -278,37 +316,41 @@ function Conversation({
                                 : 'border bg-background')
                         }
                     >
-                        {m.type === 'TEXT' && (
-                            <p className="break-words whitespace-pre-wrap">
-                                {m.text}
-                            </p>
-                        )}
-                        {m.type === 'IMAGE' && m.file && (
-                            <img
-                                className="max-h-60 rounded-lg"
-                                src={m.file}
-                                alt="Ảnh đính kèm"
-                            />
-                        )}
-                        {m.type === 'VIDEO' && m.file && (
-                            <video
-                                controls
-                                preload="metadata"
-                                className="max-h-60 rounded-lg"
-                                src={m.file}
-                            />
-                        )}
-                        {m.type === 'PRODUCT' &&
-                            (m.product ? (
-                                <Link
-                                    className="font-medium underline"
-                                    href={show(m.product.slug)}
-                                >
-                                    Sản phẩm · {m.product.name}
-                                </Link>
-                            ) : (
-                                'Sản phẩm không còn hiển thị'
-                            ))}
+                        <div
+                            data-unread={!m.mine && !m.read ? m.id : undefined}
+                        >
+                            {m.type === 'TEXT' && (
+                                <p className="break-words whitespace-pre-wrap">
+                                    {m.text}
+                                </p>
+                            )}
+                            {m.type === 'IMAGE' && m.file && (
+                                <img
+                                    className="max-h-60 rounded-lg"
+                                    src={m.file}
+                                    alt="Ảnh đính kèm"
+                                />
+                            )}
+                            {m.type === 'VIDEO' && m.file && (
+                                <video
+                                    controls
+                                    preload="metadata"
+                                    className="max-h-60 rounded-lg"
+                                    src={m.file}
+                                />
+                            )}
+                            {m.type === 'PRODUCT' &&
+                                (m.product ? (
+                                    <Link
+                                        className="font-medium underline"
+                                        href={show(m.product.slug)}
+                                    >
+                                        Sản phẩm · {m.product.name}
+                                    </Link>
+                                ) : (
+                                    'Sản phẩm không còn hiển thị'
+                                ))}
+                        </div>
                         <footer className="mt-1 text-xs opacity-80">
                             {new Date(
                                 m.createdAt.replace(' ', 'T') + 'Z',

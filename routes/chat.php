@@ -9,12 +9,12 @@ Route::middleware(['auth', 'active', 'verified'])->group(function () {
 
     Route::prefix('api/chat')->name('chat.')->controller(ChatController::class)->group(function () {
         Route::get('customer/conversations', 'customer')->middleware('role:CUSTOMER')->name('customer');
-        Route::post('customer/conversations', 'start')->middleware(['role:CUSTOMER', 'throttle:30,1'])->name('start');
+        Route::post('customer/conversations', 'start')->middleware(['role:CUSTOMER', 'throttle:30,1,chat-start'])->name('start');
         Route::get('shop-owner/conversations', 'owner')->middleware('role:SHOP_OWNER')->name('owner');
         Route::prefix('conversations/{conversation}')->whereUuid('conversation')->group(function () {
             Route::get('messages', 'messages')->name('messages');
-            Route::post('messages', 'send')->middleware('throttle:60,1')->name('send');
-            Route::post('attachments', 'upload')->middleware('throttle:15,1')->name('upload');
+            Route::post('messages', 'send')->middleware('throttle:60,1,chat-send')->name('send');
+            Route::post('attachments', 'upload')->middleware('throttle:15,1,chat-upload')->name('upload');
             Route::get('attachments/{message}', 'file')->whereUuid('message')->name('file');
             Route::put('read', 'read')->name('read');
         });
