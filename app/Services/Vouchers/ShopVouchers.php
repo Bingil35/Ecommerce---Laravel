@@ -35,7 +35,8 @@ class ShopVouchers
                 if (($input['usageLimit'] ?? null) !== null && (int) $input['usageLimit'] < $coupon->used_count) {
                     throw ValidationException::withMessages(['usageLimit' => 'Hạn mức không được nhỏ hơn số lượt đã dùng.']);
                 }
-                if (Coupon::query()->where('code', $input['code'])->when($id !== null, fn ($query) => $query->where('id', '<>', $id))->exists()) {
+                if (Coupon::query()->where('issuer_key', $shop->id ?? 'PLATFORM')
+                    ->where('code', $input['code'])->when($id !== null, fn ($query) => $query->where('id', '<>', $id))->exists()) {
                     throw ValidationException::withMessages(['code' => 'Mã voucher đã tồn tại. Vui lòng chọn mã khác.']);
                 }
 

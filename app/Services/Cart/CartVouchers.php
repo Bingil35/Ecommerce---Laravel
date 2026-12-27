@@ -77,8 +77,9 @@ class CartVouchers
      */
     public function quoteCode(string $shopId, string $code, string $subtotal): array
     {
-        $coupon = Coupon::query()->where('code', strtoupper(trim($code)))->where('scope', 'SHOP')->first();
-        if ($coupon === null || $coupon->shop_id !== $shopId) {
+        $coupon = Coupon::query()->where('scope', 'SHOP')->where('shop_id', $shopId)
+            ->where('code', strtoupper(trim($code)))->first();
+        if ($coupon === null) {
             throw ValidationException::withMessages(['code' => 'Mã voucher không tồn tại hoặc không áp dụng cho cửa hàng này.']);
         }
         if (VoucherMoney::cents($subtotal) === 0) {

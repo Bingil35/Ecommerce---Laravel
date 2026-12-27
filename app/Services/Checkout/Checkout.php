@@ -251,7 +251,8 @@ class Checkout
         $discount = 0;
         if ($shop['voucher'] !== null && $code !== null) {
             /** @var Coupon $coupon */
-            $coupon = Coupon::query()->where('code', $shop['voucher']['code'])->firstOrFail();
+            $coupon = Coupon::query()->where('scope', 'SHOP')->where('shop_id', $shop['shop']['id'])
+                ->where('code', $shop['voucher']['code'])->firstOrFail();
             try {
                 $discount = VoucherMoney::cents($this->redemption->redeemForCheckout(
                     $coupon->id, $shop['shop']['id'], $user, $orderId, $suborderId, VoucherMoney::decimal($subtotal),
