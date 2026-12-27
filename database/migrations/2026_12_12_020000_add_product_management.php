@@ -31,9 +31,13 @@ return new class extends Migration
     {
         Schema::dropIfExists('product_media');
         Schema::table('product_variants', fn (Blueprint $table) => $table->dropColumn('compare_at_price'));
+        // MySQL bỏ index riêng của khóa ngoại shop_id khi up() thêm index ghép, nên khóa ngoại đang dựa vào index ghép này:
+        // gỡ khóa ngoại trước khi xóa index, rồi tạo lại (kèm index riêng) như bảng products ban đầu.
         Schema::table('products', function (Blueprint $table) {
+            $table->dropForeign(['shop_id']);
             $table->dropIndex(['shop_id', 'status']);
             $table->dropColumn(['revision', 'review_note']);
+            $table->foreign('shop_id')->references('id')->on('shops')->restrictOnDelete();
         });
     }
 };

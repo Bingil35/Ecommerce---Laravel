@@ -74,6 +74,29 @@ composer ci:check       # lint + định dạng, kiểu TypeScript, PHPStan, tes
 
 CI trên GitHub chạy đúng lệnh này cho mỗi PR. Máy ít bộ nhớ có thể bị lint dừng giữa chừng (`memory allocation failed`); khi đó chạy `npx vp lint --threads 1`.
 
+### Chạy test trên MySQL
+
+CI chạy test trên SQLite, còn ứng dụng chạy MySQL. Khi sửa migration, khóa dòng hoặc câu SQL viết tay thì nên chạy thêm trên MySQL. Tạo hai database **chỉ dùng cho test**, vì mỗi lần chạy đều xóa hết bảng trong đó:
+
+```sql
+CREATE DATABASE kala_test;
+CREATE DATABASE kala_test_concurrency;
+```
+
+Trong PowerShell (host, tài khoản và mật khẩu của `kala_test` lấy từ `.env`):
+
+```powershell
+$env:DB_CONNECTION = 'mysql'
+$env:DB_DATABASE = 'kala_test'
+$env:TEST_MYSQL_DATABASE = 'kala_test_concurrency'
+$env:TEST_MYSQL_PASSWORD = '...'
+php vendor/bin/phpunit tests/Feature/Database
+```
+
+`TEST_MYSQL_DATABASE` bật các test hai tiến trình và test rollback migration; thiếu biến này thì chúng tự bỏ qua. Có thể đặt thêm `TEST_MYSQL_HOST`, `TEST_MYSQL_PORT`, `TEST_MYSQL_USERNAME`. Chạy xong thì đóng cửa sổ PowerShell đó để các biến không ảnh hưởng lệnh khác.
+
+Còn 7 test chưa qua trên MySQL vì viết theo cách SQLite trả kết quả, không phải lỗi ứng dụng: `PublicShopApiTest`, `PublicProductSearchRulesTest`, `AccountShopManagementTest`, `InventoryTest`, `CatalogImportTest` (mỗi file 1 test) và `AccountSecuritySessionTest` (2 test).
+
 ## 6. Quy tắc nghiệp vụ đang chạy
 
 - **Vai trò:** khách hàng (CUSTOMER), chủ shop (SHOP_OWNER), quản trị (ADMIN). Quyền kiểm tra ở backend bằng middleware `role:`; admin đi qua mọi khu vực. Tài khoản bị khóa hoặc chưa xác minh email không dùng được chức năng cần đăng nhập.
@@ -122,7 +145,7 @@ Theo Jira ngày 23/12/2026.
 |                  | SCRUM-130 Quản lý đánh giá và hộp thư khách hàng tại shop                                      | Huy             | To Do                                   |
 |                  | SCRUM-146 Voucher toàn sàn                                                                     | Huy             | To Do                                   |
 |                  | SCRUM-150 Dashboard quản trị                                                                   | Việt            | To Do                                   |
-|                  | SCRUM-16 Kiểm thử tích hợp, ổn định và chuẩn bị demo (SCRUM-46, 47, 48)                        | Quân            | Đang làm (47, 48 trong nhánh demo)      |
+|                  | SCRUM-16 Kiểm thử tích hợp, ổn định và chuẩn bị demo (SCRUM-46, 47, 48)                        | Quân            | Đang làm (47, 48 trong PR #29)          |
 | Tùy chọn         | SCRUM-5 Hạng thành viên và Kala Xu                                                             | Tùng            | To Do                                   |
 |                  | SCRUM-6 Đăng nhập Google (đã gộp vào lõi)                                                      |                 | To Do                                   |
 |                  | SCRUM-7 Flash Sale                                                                             |                 | To Do                                   |

@@ -112,7 +112,7 @@ class CustomerReviewApiTest extends TestCase
     }
 
     /**
-     * Câu lệnh chạy trong giao dịch, theo thứ tự.
+     * Câu lệnh chạy trong giao dịch, theo thứ tự; tên cột luôn để trong "" dù chạy trên SQLite hay MySQL.
      *
      * @return list<string>
      */
@@ -122,12 +122,18 @@ class CustomerReviewApiTest extends TestCase
         $queries = [];
         DB::listen(function ($query) use (&$queries, $outer): void {
             if (DB::transactionLevel() > $outer) {
-                $queries[] = $query->sql;
+                $queries[] = str_replace('`', '"', $query->sql);
             }
         });
         $action();
 
         return $queries;
+    }
+
+    /** Phần khóa dòng của câu lệnh; SQLite không có khóa dòng nên Laravel bỏ phần này. */
+    private function lock(): string
+    {
+        return DB::getDriverName() === 'sqlite' ? '' : ' for update';
     }
 
     public function test_a_review_locks_shop_product_and_variant_in_order_before_reading_anything(): void
@@ -136,13 +142,12 @@ class CustomerReviewApiTest extends TestCase
 
         // Cùng thứ tự với luồng chủ shop lưu sản phẩm (shop -> sản phẩm -> biến thể); ngược thứ tự thì hai bên deadlock.
         // Chưa có câu đọc nào trước các khóa: MySQL chụp dữ liệu từ câu đọc đầu tiên, đọc sớm thì tính thiếu đánh giá.
-        $locks = array_slice($queries, 0, 4);
         $this->assertSame([
-            'select * from "users" where "users"."id" = ? limit 1',
-            'select "id" from "shops" where "id" = ? limit 1',
-            'select "id" from "products" where "id" = ? limit 1',
-            'select "id" from "product_variants" where "id" = ? limit 1',
-        ], $locks);
+            'select * from "users" where "users"."id" = ? limit 1'.$this->lock(),
+            'select "id" from "shops" where "id" = ? limit 1'.$this->lock(),
+            'select "id" from "products" where "id" = ? limit 1'.$this->lock(),
+            'select "id" from "product_variants" where "id" = ? limit 1'.$this->lock(),
+        ], array_slice($queries, 0, 4));
         $this->assertStringContainsString('from "orderdetails" as "d"', $queries[4]);
     }
 
@@ -153,7 +158,7 @@ class CustomerReviewApiTest extends TestCase
         $queries = $this->transactionQueries(fn () => $this->actingAs($this->owner)
             ->postJson("/api/shop-owner/reviews/$review/reply", ['content' => 'Cảm ơn bạn!'])->assertOk());
 
-        $this->assertSame('select "id" from "shops" where "id" = ? limit 1', $queries[0]);
+        $this->assertSame('select "id" from "shops" where "id" = ? limit 1'.$this->lock(), $queries[0]);
         $this->assertStringContainsString('from "productreviews" as "r" inner join "products" as "p"', $queries[1]);
     }
 
