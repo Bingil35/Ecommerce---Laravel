@@ -1,12 +1,6 @@
 import { Head, usePage } from '@inertiajs/react';
 import { useState } from 'react';
-import {
-    action,
-    CommerceShell,
-    field,
-    Pager,
-    useCommerce,
-} from '@/components/commerce';
+import { action, Pager, useCommerce } from '@/components/commerce';
 import type { Page } from '@/components/commerce';
 import { cartRequest, errorMessage } from '@/lib/cart-api';
 import { formatPrice } from '@/lib/storefront';
@@ -44,6 +38,7 @@ type Item = {
     perCustomerLimit: number;
 };
 type Variant = { id: string; sku: string; price: string; product_name: string };
+const field = 'w-full rounded border border-input bg-background p-2 text-sm';
 const labels: Record<string, string> = {
     DRAFT: 'Nháp',
     PENDING: 'Chờ duyệt',
@@ -73,7 +68,8 @@ export default function Manage() {
     return (
         <>
             <Head title="Quản lý Flash Sale" />
-            <CommerceShell title="Chiến dịch Flash Sale">
+            <div className="space-y-5 p-4">
+                <h1 className="text-2xl font-bold">Quản lý Flash Sale</h1>
                 <div className="mb-5 flex flex-wrap gap-4">
                     <button
                         className={action}
@@ -132,7 +128,7 @@ export default function Manage() {
                 {data && (
                     <Pager page={page} last={data.last_page} onPage={setPage} />
                 )}
-            </CommerceShell>
+            </div>
         </>
     );
 }
@@ -168,7 +164,7 @@ function CampaignCard({
     };
     const draft = ['DRAFT', 'REJECTED'].includes(campaign.approval_status);
     return (
-        <article className="mb-5 space-y-3 rounded-xl bg-white p-5">
+        <article className="mb-5 space-y-3 rounded-xl bg-card p-5 text-card-foreground">
             <h2 className="text-lg font-bold">
                 {campaign.name} · {campaign.shop_name}
             </h2>
@@ -176,11 +172,12 @@ function CampaignCard({
                 {labels[campaign.state]} · {labels[campaign.approval_status]}
             </p>
             <p className="text-sm">
-                {displayTime(campaign.startAt)} → {displayTime(campaign.endAt)}{' '}
-                (giờ Việt Nam)
+                {displayTime(campaign.startAt)} → {displayTime(campaign.endAt)}
             </p>
             {campaign.review_note && (
-                <p className="text-amber-800">{campaign.review_note}</p>
+                <p className="text-amber-800 dark:text-amber-300">
+                    {campaign.review_note}
+                </p>
             )}
             <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
@@ -362,7 +359,7 @@ function Editor({
     };
     return (
         <form
-            className="mb-6 rounded-xl border border-kala-blue bg-white p-5"
+            className="mb-6 rounded-xl border border-kala-blue bg-card p-5 text-card-foreground"
             onSubmit={(event) => {
                 event.preventDefault();
                 void save();
@@ -420,7 +417,7 @@ function Editor({
                 </label>
                 <div className="grid gap-4 sm:grid-cols-2">
                     <label>
-                        Bắt đầu (giờ Việt Nam)
+                        Bắt đầu
                         <input
                             required
                             className={field}
@@ -430,7 +427,7 @@ function Editor({
                         />
                     </label>
                     <label>
-                        Kết thúc (giờ Việt Nam)
+                        Kết thúc
                         <input
                             required
                             className={field}
@@ -523,7 +520,7 @@ function Editor({
                         </div>
                         <button
                             type="button"
-                            className="text-sm text-red-700"
+                            className="text-sm text-red-700 dark:text-red-400"
                             onClick={() =>
                                 setItems((previous) =>
                                     previous.filter(
