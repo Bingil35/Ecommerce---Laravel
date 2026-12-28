@@ -44,7 +44,7 @@ class StorefrontPagesTest extends TestCase
 
     public function test_storefront_is_always_light_while_other_pages_follow_the_appearance_cookie(): void
     {
-        foreach (['/', '/products', '/search'] as $url) {
+        foreach (['/', '/products', '/search', '/flash-sales'] as $url) {
             $html = $this->withUnencryptedCookie('appearance', 'dark')->get($url)->assertOk()->getContent();
             $this->assertStringContainsString('data-light-only', $html);
             $this->assertStringNotContainsString('class="dark"', $html);

@@ -32,6 +32,11 @@ class StorefrontController extends Controller
         return $this->render('storefront/products');
     }
 
+    public function flashSales(): Response
+    {
+        return $this->render('storefront/flash-sales');
+    }
+
     /**
      * Chi tiết sản phẩm (SCRUM-80); dữ liệu lấy từ /api/public/products/{slug}.
      * Sản phẩm không tồn tại hoặc không còn bán trả 404 ngay (cùng điều kiện với API), vẫn render trang báo lỗi.
