@@ -38,7 +38,9 @@ class OrdersController
 
     public function page(Request $request): Response
     {
-        return Inertia::render('orders/index', ['management' => str_starts_with($request->path(), 'manage/')]);
+        return str_starts_with($request->path(), 'manage/')
+            ? Inertia::render('orders/index', ['management' => true])
+            : Inertia::render('storefront/orders')->withViewData(['appearance' => 'light', 'lightOnly' => true]);
     }
 
     public function index(Request $request, OrderQueries $orders): JsonResponse

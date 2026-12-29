@@ -1,0 +1,242 @@
+import { Head, Link } from '@inertiajs/react';
+import { ArrowRight, PackageSearch, Store, Truck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Pager, useCommerce } from '@/components/commerce';
+import type { Page } from '@/components/commerce';
+import {
+    CancelOrderButton,
+    CustomerOrdersShell,
+    orderButton,
+    orderCode,
+    orderDate,
+    OrderProductRow,
+    OrderStatusBadge,
+    primaryOrderButton,
+    statusLabels,
+} from '@/components/orders/customer-order-ui';
+import { formatPrice } from '@/lib/storefront';
+import { cn } from '@/lib/utils';
+import type { CustomerOrder, OrderStatus } from '@/types/order';
+
+export default function Orders() {
+    const [status, setStatus] = useState<OrderStatus | ''>('');
+    const [page, setPage] = useState(1);
+    return (
+        <>
+            <Head title="Đơn mua của tôi" />
+            <CustomerOrdersShell
+                title="Đơn mua của tôi"
+                subtitle="Theo dõi hành trình và xem lại những đơn hàng bạn đã mua."
+            >
+                <nav
+                    aria-label="Lọc trạng thái đơn hàng"
+                    className="flex overflow-x-auto rounded-xl border border-kala-field-border/60 bg-white p-1 shadow-sm"
+                >
+                    {[
+                        { value: '', label: 'Tất cả' },
+                        ...Object.entries(statusLabels).map(
+                            ([value, label]) => ({
+                                value: value as OrderStatus,
+                                label,
+                            }),
+                        ),
+                    ].map((tab) => (
+                        <button
+                            key={tab.value}
+                            type="button"
+                            aria-pressed={status === tab.value}
+                            onClick={() => {
+                                setStatus(tab.value as OrderStatus | '');
+                                setPage(1);
+                            }}
+                            className={cn(
+                                'shrink-0 rounded-lg px-4 py-3 text-sm font-medium whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-kala-blue',
+                                status === tab.value
+                                    ? 'bg-kala-blue text-white'
+                                    : 'text-kala-muted hover:bg-kala-page hover:text-kala-blue',
+                            )}
+                        >
+                            {tab.label}
+                        </button>
+                    ))}
+                </nav>
+                <OrderResults
+                    key={`${status}:${page}`}
+                    status={status}
+                    page={page}
+                    onPage={setPage}
+                />
+            </CustomerOrdersShell>
+        </>
+    );
+}
+
+function OrderResults({
+    status,
+    page,
+    onPage,
+}: {
+    status: OrderStatus | '';
+    page: number;
+    onPage: (page: number) => void;
+}) {
+    const { data, error, load } = useCommerce<Page<CustomerOrder>>(
+        `/api/customer/orders?page=${page}${status ? `&status=${status}` : ''}`,
+    );
+    useEffect(() => {
+        if (data && page > data.last_page) onPage(data.last_page);
+    }, [data, page, onPage]);
+    if (error)
+        return (
+            <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700"
+            >
+                {error}
+                <button
+                    type="button"
+                    onClick={() => void load()}
+                    className={cn(orderButton, 'ml-3')}
+                >
+                    Thử lại
+                </button>
+            </div>
+        );
+    if (!data)
+        return (
+            <div
+                role="status"
+                aria-label="Đang tải đơn hàng"
+                className="space-y-4"
+            >
+                {[1, 2, 3].map((i) => (
+                    <div
+                        key={i}
+                        className="h-52 animate-pulse rounded-xl border border-kala-field-border/50 bg-white"
+                    />
+                ))}
+            </div>
+        );
+    if (data.data.length === 0)
+        return (
+            <div className="rounded-2xl border border-dashed border-kala-field-border bg-white px-5 py-16 text-center">
+                <PackageSearch
+                    className="mx-auto mb-4 size-14 text-kala-blue/50"
+                    aria-hidden
+                />
+                <h2 className="text-lg font-semibold">
+                    {status
+                        ? 'Chưa có đơn ở trạng thái này'
+                        : 'Bạn chưa có đơn hàng nào'}
+                </h2>
+                <p className="mt-2 mb-5 text-sm text-kala-muted">
+                    Các đơn hàng của bạn sẽ xuất hiện tại đây sau khi đặt mua.
+                </p>
+                <Link href="/products" className={primaryOrderButton}>
+                    Khám phá sản phẩm
+                </Link>
+            </div>
+        );
+    return (
+        <div className="space-y-4">
+            {data.data.map((order) => (
+                <article
+                    key={order.id}
+                    className="overflow-hidden rounded-xl border border-kala-field-border/70 bg-white shadow-sm"
+                >
+                    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-kala-field-border/50 px-4 py-3 sm:px-5">
+                        <div className="flex items-center gap-2 text-sm font-semibold">
+                            <Store
+                                className="size-4 text-kala-blue"
+                                aria-hidden
+                            />
+                            {order.shop_name}
+                        </div>
+                        <OrderStatusBadge status={order.status} />
+                    </header>
+                    <div className="px-4 sm:px-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 text-xs text-kala-muted">
+                            <span>
+                                Đơn{' '}
+                                <Link
+                                    href={`/orders/${order.id}`}
+                                    className="font-medium text-kala-navy hover:text-kala-blue"
+                                >
+                                    #{orderCode(order.id)}
+                                </Link>
+                            </span>
+                            <time dateTime={order.created_at}>
+                                {orderDate(order.created_at)}
+                            </time>
+                        </div>
+                        <div className="divide-y divide-kala-field-border/40">
+                            {order.lines.slice(0, 2).map((line) => (
+                                <OrderProductRow key={line.id} line={line} />
+                            ))}
+                        </div>
+                        {order.lines.length > 2 && (
+                            <Link
+                                href={`/orders/${order.id}`}
+                                className="mb-4 block text-xs text-kala-blue"
+                            >
+                                Xem thêm {order.lines.length - 2} sản phẩm trong
+                                đơn
+                            </Link>
+                        )}
+                    </div>
+                    <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-kala-field-border/50 bg-kala-page/60 px-4 py-4 sm:px-5">
+                        <div>
+                            <p className="text-xs text-kala-muted">
+                                {order.lines.reduce(
+                                    (total, line) => total + line.quantity,
+                                    0,
+                                )}{' '}
+                                sản phẩm · Thanh toán khi nhận hàng
+                            </p>
+                            <p className="mt-1 text-sm">
+                                Tổng tiền{' '}
+                                <strong className="ml-2 text-lg text-kala-blue">
+                                    {formatPrice(order.total)}
+                                </strong>
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            {order.status === 'PENDING' && (
+                                <CancelOrderButton
+                                    id={order.id}
+                                    onCancelled={load}
+                                />
+                            )}
+                            <Link
+                                href={`/orders/${order.id}`}
+                                className={primaryOrderButton}
+                            >
+                                {order.status === 'COMPLETED' &&
+                                order.lines.some(
+                                    (line) =>
+                                        !order.reviews.some(
+                                            (review) =>
+                                                review.product_id ===
+                                                line.product_id,
+                                        ),
+                                )
+                                    ? 'Xem chi tiết & đánh giá'
+                                    : 'Xem chi tiết'}
+                                <ArrowRight className="size-4" aria-hidden />
+                            </Link>
+                        </div>
+                    </footer>
+                    {order.status === 'SHIPPING' && (
+                        <p className="flex items-center gap-2 border-t border-kala-field-border/50 px-5 py-2.5 text-xs text-sky-700">
+                            <Truck className="size-4" aria-hidden />
+                            Đơn hàng đang được giao đến bạn.
+                        </p>
+                    )}
+                </article>
+            ))}
+            {data.last_page > 1 && (
+                <Pager page={page} last={data.last_page} onPage={onPage} />
+            )}
+        </div>
+    );
+}
