@@ -1,0 +1,368 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+import { runInThisContext } from 'node:vm';
+import { JSDOM } from 'jsdom';
+import ts from 'typescript';
+
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+    url: 'http://localhost:8000/orders',
+    pretendToBeVisual: true,
+});
+for (const key of [
+    'window',
+    'document',
+    'navigator',
+    'Node',
+    'NodeFilter',
+    'Element',
+    'HTMLElement',
+    'HTMLInputElement',
+    'HTMLTextAreaElement',
+    'HTMLButtonElement',
+    'DocumentFragment',
+    'MutationObserver',
+    'CustomEvent',
+    'Event',
+    'MouseEvent',
+    'KeyboardEvent',
+    'getComputedStyle',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+]) {
+    const value = dom.window[key];
+    Object.defineProperty(globalThis, key, {
+        configurable: true,
+        value:
+            typeof value === 'function' && /^[a-z]/.test(key)
+                ? value.bind(dom.window)
+                : value,
+    });
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+};
+const { act, createElement } = await import('react');
+const { createRoot } = await import('react-dom/client');
+const icons = await import('lucide-react');
+const require = createRequire(import.meta.url);
+
+function fixture(status = 'PENDING') {
+    return {
+        id: status === 'COMPLETED' ? 'completed-order' : 'pending-order',
+        order_id: 'parent-order',
+        status,
+        shop_name: 'Shop Kala',
+        created_at: '2026-12-29T07:00:00Z',
+        updated_at: '2026-12-29T08:00:00Z',
+        payment_method: 'COD',
+        subtotal: '100000',
+        coupon_discount: '10000',
+        points_used: 10,
+        points_discount: '1000',
+        total: '89000',
+        shipping_fee: '0',
+        points_refunded: false,
+        address: {
+            recipient_name: 'Người mua test',
+            recipient_phone: '0901234567',
+            address_detail: '123 Đường Test',
+            ward: 'Phường Test',
+            province_city: 'Hà Nội',
+        },
+        lines: [
+            {
+                id: `line-${status}`,
+                product_id: `product-${status}`,
+                product_name: `Tai nghe ${status}`,
+                product_slug: 'tai-nghe',
+                thumbnail_url: '/orders/private-image',
+                sku: 'SKU-SNAPSHOT',
+                quantity: 1,
+                unit_price: '100000',
+                original_price: '120000',
+                line_total: '100000',
+            },
+        ],
+        reviews: [],
+        history: [{ to_status: 'PENDING', created_at: '2026-12-29T07:00:00Z' }],
+    };
+}
+
+async function withPage(page, orders, check) {
+    const requests = [];
+    const modules = new Map();
+    const stubs = new Map([
+        ['lucide-react', icons],
+        [
+            '@inertiajs/react',
+            {
+                Head: () => null,
+                Link: ({ href, children, ...props }) =>
+                    createElement('a', { href, ...props }, children),
+            },
+        ],
+        [
+            '@/components/storefront/storefront-shell',
+            {
+                StorefrontShell: ({ children }) =>
+                    createElement(
+                        'main',
+                        { 'data-testid': 'customer-storefront' },
+                        children,
+                    ),
+            },
+        ],
+        [
+            '@/lib/cart-api',
+            {
+                errorMessage: (error) => error.message,
+                cartRequest: async (url, method = 'GET', input) => {
+                    requests.push({ url, method, input });
+                    if (method === 'PATCH') {
+                        const order = orders.find((item) =>
+                            url.endsWith(item.id),
+                        );
+                        order.status = input.status;
+                        order.points_refunded = true;
+                        order.history.push({
+                            to_status: input.status,
+                            created_at: '2026-12-29T08:00:00Z',
+                        });
+                        return {};
+                    }
+                    if (method === 'POST') {
+                        const order = orders.find((item) =>
+                            url.includes(item.id),
+                        );
+                        order.reviews.push({
+                            product_id: input.productId,
+                            rating: input.rating,
+                            body: input.body,
+                            status: 'PENDING',
+                            moderation_note: null,
+                        });
+                        return {};
+                    }
+                    const parsed = new URL(url, 'http://localhost:8000');
+                    if (parsed.pathname === '/api/customer/orders') {
+                        const status = parsed.searchParams.get('status');
+                        return structuredClone({
+                            data: orders.filter(
+                                (order) => !status || order.status === status,
+                            ),
+                            current_page: 1,
+                            last_page: 1,
+                        });
+                    }
+                    const order = orders.find((item) =>
+                        parsed.pathname.endsWith(item.id),
+                    );
+                    if (!order) throw new Error('Không tìm thấy đơn hàng.');
+                    return structuredClone(order);
+                },
+            },
+        ],
+    ]);
+    function load(specifier) {
+        if (stubs.has(specifier)) return stubs.get(specifier);
+        if (!specifier.startsWith('@/')) return require(specifier);
+        if (modules.has(specifier)) return modules.get(specifier).exports;
+        let source;
+        let filename;
+        for (const ext of ['.ts', '.tsx']) {
+            try {
+                filename = new URL(
+                    `../../resources/js/${specifier.slice(2)}${ext}`,
+                    import.meta.url,
+                );
+                source = readFileSync(filename, 'utf8');
+                break;
+            } catch (error) {
+                if (error.code !== 'ENOENT') throw error;
+            }
+        }
+        if (source === undefined)
+            throw new Error(`Missing module ${specifier}`);
+        const compiled = ts.transpileModule(source, {
+            compilerOptions: {
+                module: ts.ModuleKind.CommonJS,
+                target: ts.ScriptTarget.ES2022,
+                jsx: ts.JsxEmit.ReactJSX,
+                esModuleInterop: true,
+            },
+        });
+        const module = { exports: {} };
+        modules.set(specifier, module);
+        runInThisContext(
+            `(function(require,module,exports){${compiled.outputText}\n})`,
+            { filename: filename.pathname },
+        )(load, module, module.exports);
+        return module.exports;
+    }
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+        const Component = load(`@/pages/storefront/${page}`).default;
+        await act(async () =>
+            root.render(
+                createElement(
+                    Component,
+                    page === 'order-detail'
+                        ? { suborderId: orders[0]?.id ?? 'missing' }
+                        : {},
+                ),
+            ),
+        );
+        await check({ requests, container });
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+    }
+}
+
+function button(text) {
+    return [...document.querySelectorAll('button')].find(
+        (item) => item.textContent === text,
+    );
+}
+
+await test('customer list has images, prices, detail links and server-side status filters', async () => {
+    await withPage(
+        'orders',
+        [fixture(), fixture('COMPLETED')],
+        async ({ requests }) => {
+            assert.ok(
+                document.querySelector('[data-testid="customer-storefront"]'),
+            );
+            assert.equal(document.querySelectorAll('article').length, 2);
+            assert.equal(
+                document.querySelector('img').getAttribute('src'),
+                '/orders/private-image',
+            );
+            assert.match(document.body.textContent, /89\.000₫/);
+            assert.ok(
+                document.querySelector('a[href="/orders/pending-order"]'),
+            );
+            assert.doesNotMatch(
+                document.body.textContent,
+                /Quản lý đơn hàng|Dashboard/,
+            );
+            await act(async () => button('Hoàn tất').click());
+            assert.equal(document.querySelectorAll('article').length, 1);
+            assert.ok(
+                document.querySelector('a[href="/orders/completed-order"]'),
+            );
+            assert.equal(
+                document.querySelector('a[href="/orders/pending-order"]'),
+                null,
+            );
+            assert.equal(
+                requests.at(-1).url,
+                '/api/customer/orders?page=1&status=COMPLETED',
+            );
+        },
+    );
+});
+
+await test('detail shows address, purchased totals, discounts and real status history', async () => {
+    await withPage('order-detail', [fixture()], async () => {
+        for (const text of [
+            'Chi tiết đơn',
+            'Người mua test',
+            '0901234567',
+            '123 Đường Test',
+            'Lịch sử đơn hàng',
+            'Voucher của shop',
+            'Kala Xu (10 Xu)',
+            '89.000₫',
+            'SKU-SNAPSHOT',
+        ])
+            assert.ok(document.body.textContent.includes(text), text);
+        assert.ok(document.querySelector('ol time'));
+        assert.ok(button('Hủy đơn'));
+        assert.equal(document.querySelector('form'), null);
+    });
+});
+
+await test('cancellation asks for confirmation then refreshes the customer detail', async () => {
+    await withPage('order-detail', [fixture()], async ({ requests }) => {
+        await act(async () => button('Hủy đơn').click());
+        assert.ok(document.querySelector('[role="dialog"]'));
+        assert.equal(
+            requests.some((request) => request.method === 'PATCH'),
+            false,
+        );
+        await act(async () => button('Xác nhận hủy đơn').click());
+        assert.deepEqual(
+            requests.find((request) => request.method === 'PATCH'),
+            {
+                url: '/api/customer/orders/pending-order',
+                method: 'PATCH',
+                input: { status: 'CANCELLED' },
+            },
+        );
+        assert.match(document.body.textContent, /Đã hủy/);
+        assert.match(document.body.textContent, /Đã hoàn 10 Kala Xu/);
+        assert.equal(button('Hủy đơn'), undefined);
+    });
+});
+
+await test('completed order review submits the purchased product and displays pending moderation', async () => {
+    await withPage(
+        'order-detail',
+        [fixture('COMPLETED')],
+        async ({ requests }) => {
+            assert.equal(button('Hủy đơn'), undefined);
+            await act(async () =>
+                document.querySelector('button[aria-label="3 sao"]').click(),
+            );
+            await act(async () => {
+                const area = document.querySelector('textarea');
+                Object.getOwnPropertyDescriptor(
+                    HTMLTextAreaElement.prototype,
+                    'value',
+                ).set.call(area, 'Sản phẩm đúng mô tả, sử dụng tốt.');
+                area.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await act(async () =>
+                document
+                    .querySelector('form')
+                    .dispatchEvent(
+                        new Event('submit', {
+                            bubbles: true,
+                            cancelable: true,
+                        }),
+                    ),
+            );
+            const request = requests.find((item) => item.method === 'POST');
+            assert.equal(
+                request.url,
+                '/api/customer/orders/completed-order/reviews',
+            );
+            assert.equal(request.input.productId, 'product-COMPLETED');
+            assert.equal(request.input.rating, 3);
+            assert.match(document.body.textContent, /Đang chờ duyệt/);
+            assert.equal(document.querySelector('form'), null);
+        },
+    );
+});
+
+await test('empty and inaccessible orders show useful states', async () => {
+    await withPage('orders', [], async () => {
+        assert.match(document.body.textContent, /Bạn chưa có đơn hàng nào/);
+        assert.ok(document.querySelector('a[href="/products"]'));
+    });
+    await withPage('order-detail', [], async () => {
+        assert.match(
+            document.querySelector('[role="alert"]').textContent,
+            /Không tìm thấy đơn hàng/,
+        );
+        assert.equal(document.querySelector('img'), null);
+    });
+});
