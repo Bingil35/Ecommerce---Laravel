@@ -14,6 +14,21 @@ class PointsConcurrencyTest extends TestCase
 {
     use BuildsCart;
 
+    public function test_independent_processes_credit_the_daily_reward_only_once(): void
+    {
+        $this->withRaceDatabase(function (string $database): void {
+            $buyer = $this->customer();
+            $outcomes = $this->race($database, [
+                ['task' => 'daily-check-in', 'user' => $buyer->id],
+                ['task' => 'daily-check-in', 'user' => $buyer->id],
+            ]);
+            $this->assertSame(['accepted', 'already-claimed'], $outcomes);
+            $this->assertSame(1, app(KalaPoints::class)->balance($buyer->id));
+            $this->assertDatabaseCount('kala_daily_check_ins', 1);
+            $this->assertDatabaseCount('kala_transactions', 1);
+        });
+    }
+
     public function test_independent_processes_cannot_spend_the_same_points(): void
     {
         $this->withRaceDatabase(function (string $database): void {
