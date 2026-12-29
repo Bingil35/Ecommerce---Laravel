@@ -111,7 +111,7 @@ function SearchBox() {
         <form
             role="search"
             onSubmit={submit}
-            className="order-last w-full sm:order-none sm:max-w-md sm:flex-1"
+            className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1"
         >
             <label className="relative block">
                 <span className="sr-only">Tìm kiếm sản phẩm</span>
@@ -138,16 +138,16 @@ export function StorefrontHeader() {
 
     return (
         <header className="sticky top-0 z-40 border-b border-kala-field-border/60 bg-white/95 backdrop-blur">
-            <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3 sm:gap-x-6">
+            <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3">
                 <Logo />
-                <Link
-                    href="/flash-sales"
-                    className="text-sm font-semibold text-rose-700"
-                >
-                    Flash Sale
-                </Link>
                 <SearchBox />
-                <div className="ml-auto flex items-center sm:gap-2">
+                <div className="ml-auto flex shrink-0 items-center sm:ml-0 sm:gap-2">
+                    <Link
+                        href="/flash-sales"
+                        className="shrink-0 text-sm font-semibold whitespace-nowrap text-rose-700"
+                    >
+                        Flash Sale
+                    </Link>
                     <HeaderIcon icon={Bell} label="Thông báo" />
                     <HeaderIcon icon={MessageCircle} label="Tin nhắn" />
                     <HeaderIcon
