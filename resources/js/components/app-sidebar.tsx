@@ -67,7 +67,6 @@ export function AppSidebar() {
               },
           ]
         : [...mainNavItems];
-    items.push({ title: 'Đơn mua', href: '/orders', icon: Package });
     if (auth.roles.includes('SHOP_OWNER') || auth.roles.includes('ADMIN')) {
         items.push({
             title: 'Flash Sale',

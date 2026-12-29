@@ -1,4 +1,3 @@
-import { Link } from '@inertiajs/react';
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
@@ -18,11 +17,6 @@ export function CommerceShell({
 }) {
     return (
         <StorefrontShell>
-            <nav className="mb-5 flex flex-wrap gap-4 text-sm text-kala-blue">
-                <Link href="/orders">Đơn mua</Link>
-                <Link href="/cart">Giỏ hàng</Link>
-                <Link href="/kala-xu">Kala Xu</Link>
-            </nav>
             <h1 className="mb-5 text-2xl font-bold">{title}</h1>
             {children}
         </StorefrontShell>
