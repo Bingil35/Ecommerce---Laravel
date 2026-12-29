@@ -25,7 +25,8 @@ class LegacyCommerceUpgradeTest extends TestCase
             $mainOnly = ['2026_12_18_100000_create_order_tables.php', '2026_12_18_200000_create_order_cancellation_audits_table.php',
                 '2026_12_19_000000_add_variant_options_to_orderdetails.php', '2026_12_19_010000_add_original_price_to_orderdetails.php',
                 '2026_12_19_020000_create_notification_sequences.php', '2026_12_20_000000_create_product_review_tables.php',
-                '2026_12_29_010000_unify_commerce_order_storage.php', '2026_12_29_020000_normalize_legacy_order_codes.php'];
+                '2026_12_29_010000_unify_commerce_order_storage.php', '2026_12_29_020000_normalize_legacy_order_codes.php',
+                '2026_12_30_000000_add_order_codes_to_suborders.php'];
             foreach (glob(database_path('migrations/*.php')) as $path) {
                 $name = basename($path);
                 if (in_array($name, $mainOnly, true)) {
@@ -72,6 +73,11 @@ class LegacyCommerceUpgradeTest extends TestCase
             Artisan::call('migrate', ['--database' => 'upgrade_test', '--force' => true]);
             $this->assertDatabaseCount('orders', 2);
             $this->assertDatabaseCount('orderdetails', 2);
+            $shopCodes = DB::table('suborders')->pluck('order_code')->all();
+            $this->assertCount(2, array_unique($shopCodes));
+            foreach ($shopCodes as $code) {
+                $this->assertMatchesRegularExpression('/\ADH\d{6}-[A-Z0-9]{6}\z/', $code);
+            }
             $this->assertSame($ledger, json_encode(DB::table('kala_transactions')->orderBy('sequence')->get()));
             $this->assertSame(39, $points->balance($buyer->id));
             $this->assertDatabaseHas('orderdetails', ['id' => $lines[0], 'product_name' => 'Tên lúc mua 0', 'sku' => 'OLD-0']);

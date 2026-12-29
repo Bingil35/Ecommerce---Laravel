@@ -72,7 +72,7 @@ class Checkout
                 'total_amount' => $quote['total'], 'created_at' => now(), 'updated_at' => now()]);
             foreach ($quote['shops'] as $shop) {
                 $suborder = (string) Str::uuid();
-                DB::table('suborders')->insert(['id' => $suborder, 'order_id' => $order, 'shop_id' => $shop['shopId'], 'status' => 'PENDING',
+                DB::table('suborders')->insert(['id' => $suborder, 'order_id' => $order, 'order_code' => OrderCode::generate(), 'shop_id' => $shop['shopId'], 'status' => 'PENDING',
                     'order_address_id' => $address, 'subtotal' => $shop['subtotal'],
                     'discount_amount' => Money::decimal(Money::cents($shop['couponDiscount']) + Money::cents($shop['pointsDiscount'])),
                     'total_amount' => $shop['total'], 'created_at' => now(), 'updated_at' => now()]);
