@@ -9,6 +9,7 @@ Route::middleware(['auth', 'active', 'verified'])->group(function (): void {
     Route::middleware('role:CUSTOMER')->group(function (): void {
         Route::inertia('kala-xu', 'storefront/kala-points');
         Route::get('api/customer/kala-xu', [KalaPointsController::class, 'show']);
+        Route::post('api/customer/kala-xu/check-in', [KalaPointsController::class, 'checkIn'])->middleware('throttle:10,1');
         Route::get('checkout', [OrdersController::class, 'checkoutPage']);
         Route::get('orders', [OrdersController::class, 'page']);
         Route::get('orders/{suborder}', [OrdersController::class, 'detailPage'])->whereUuid('suborder');
