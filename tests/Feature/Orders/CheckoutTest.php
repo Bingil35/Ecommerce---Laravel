@@ -16,6 +16,42 @@ class CheckoutTest extends TestCase
 {
     use BuildsCart, RefreshDatabase;
 
+    public function test_successful_checkout_reduces_available_stock_then_shipping_and_return_adjust_physical_stock_once(): void
+    {
+        [$buyer, $variant, $input] = $this->fixture();
+        $this->addToCart($buyer, $variant, 2)->assertCreated();
+        $this->getJson('/api/public/products/checkout-product')->assertOk()->assertJsonPath('data.availableStock', 10);
+        $quote = $this->postJson('/api/customer/checkout/quote', $input)->assertOk()->json('data.quoteId');
+        $order = null;
+        foreach ([1, 2] as $_) {
+            $placed = $this->withHeader('Idempotency-Key', 'stock-lifecycle-checkout')
+                ->postJson('/api/customer/checkout', ['quoteId' => $quote])->assertCreated()->json('data.orderId');
+            $order ??= $placed;
+            $this->assertSame($order, $placed);
+            $this->assertDatabaseHas('inventories', ['variant_id' => $variant, 'quantity' => 10, 'reserved_quantity' => 3, 'sold_quantity' => 0]);
+            $this->getJson('/api/public/products/checkout-product')->assertOk()->assertJsonPath('data.availableStock', 7);
+        }
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseHas('order_lines', ['variant_id' => $variant, 'quantity' => 3]);
+        $suborder = DB::table('suborders')->where('order_id', $order)->value('id');
+        $admin = User::factory()->create();
+        $admin->assignRole('ADMIN');
+        $this->actingAs($admin)->patchJson('/api/manage/orders/'.$suborder, ['status' => 'CONFIRMED'])->assertOk();
+        foreach (['SHIPPING', 'COMPLETED'] as $status) {
+            foreach ([1, 2] as $_) {
+                $this->patchJson('/api/manage/orders/'.$suborder, ['status' => $status])->assertOk();
+                $this->assertDatabaseHas('inventories', ['variant_id' => $variant, 'quantity' => 7, 'reserved_quantity' => 0, 'sold_quantity' => 3]);
+                $this->getJson('/api/public/products/checkout-product')->assertOk()->assertJsonPath('data.availableStock', 7);
+            }
+        }
+        foreach ([1, 2] as $_) {
+            $this->patchJson('/api/manage/orders/'.$suborder, ['status' => 'RETURNED'])->assertOk();
+            $this->assertDatabaseHas('inventories', ['variant_id' => $variant, 'quantity' => 10, 'reserved_quantity' => 0, 'sold_quantity' => 0]);
+            $this->getJson('/api/public/products/checkout-product')->assertOk()->assertJsonPath('data.availableStock', 10);
+        }
+        $this->assertDatabaseCount('order_status_history', 5);
+    }
+
     public function test_checkout_recalculates_prices_and_retries_without_duplicate_order_or_stock(): void
     {
         [$buyer, $variant, $input] = $this->fixture();
@@ -53,6 +89,8 @@ class CheckoutTest extends TestCase
             $this->patchJson('/api/customer/orders/'.$sub->id, ['status' => 'CANCELLED'])->assertOk();
         }
         $this->assertSame(0, (int) DB::table('inventories')->where('variant_id', $variant)->value('reserved_quantity'));
+        $this->assertDatabaseHas('inventories', ['variant_id' => $variant, 'quantity' => 10, 'sold_quantity' => 0]);
+        $this->getJson('/api/public/products/checkout-product')->assertOk()->assertJsonPath('data.availableStock', 10);
         $this->assertDatabaseCount('order_status_history', 2);
         $this->actingAs($this->customer())->patchJson('/api/customer/orders/'.$sub->id, ['status' => 'CANCELLED'])->assertForbidden();
     }
