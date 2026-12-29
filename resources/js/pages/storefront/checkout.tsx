@@ -76,7 +76,9 @@ function CheckoutForm({
     addresses: CustomerAddress[];
 }) {
     const [preview, setPreview] = useState(initialPreview);
-    const [points, setPoints] = useState(initialPreview.pointsUsed ?? 0);
+    const [points, setPoints] = useState(
+        String(initialPreview.pointsUsed ?? 0),
+    );
     const [calculating, setCalculating] = useState(false);
     const [pointsChanged, setPointsChanged] = useState(false);
     const balance = useCommerce<{ available: number }>('/api/customer/kala-xu');
@@ -108,7 +110,7 @@ function CheckoutForm({
                         .map((shop) => [shop.shop.id, shop.voucher?.code]),
                 ),
                 addressId,
-                points,
+                points: Number(points),
                 expectedTotal: preview.total,
             });
             router.flushAll();
@@ -301,15 +303,18 @@ function CheckoutForm({
                     <div className="flex gap-2">
                         <input
                             id="checkout-points"
-                            type="number"
-                            min={0}
-                            max={balance.data?.available ?? 0}
-                            step={1}
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            maxLength={10}
                             value={points}
                             disabled={placing || calculating}
                             onChange={(event) => {
-                                setPoints(Number(event.target.value));
-                                setPointsChanged(true);
+                                const value = event.target.value;
+                                if (/^\d*$/.test(value)) {
+                                    setPoints(value);
+                                    setPointsChanged(true);
+                                }
                             }}
                             className="min-w-0 flex-1 rounded border border-kala-field-border p-2 text-sm"
                         />
@@ -343,7 +348,7 @@ function CheckoutForm({
                                                             shop.voucher?.code,
                                                         ]),
                                                 ),
-                                                points,
+                                                points: Number(points),
                                             },
                                         );
                                     setPreview(next);
