@@ -27,8 +27,11 @@ class CustomerOrderPagesTest extends TestCase
     public function test_customer_pages_are_separate_from_management(): void
     {
         [$buyer, $suborder] = $this->purchase();
-        $this->actingAs($buyer)->get('/orders')->assertOk()->assertInertia(fn (Assert $page) => $page->component('storefront/orders'));
-        $this->get('/orders/'.$suborder)->assertOk()->assertInertia(fn (Assert $page) => $page->component('storefront/order-detail')->where('suborderId', $suborder));
+        $parent = DB::table('suborders')->where('id', $suborder)->value('order_id');
+        $this->actingAs($buyer)->get('/orders')->assertRedirect('/account/orders');
+        $this->get('/account/orders')->assertOk()->assertInertia(fn (Assert $page) => $page->component('storefront/orders'));
+        $this->get('/orders/'.$suborder)->assertRedirect('/account/orders/'.$parent);
+        $this->get('/account/orders/'.$parent)->assertOk()->assertInertia(fn (Assert $page) => $page->component('storefront/order')->where('order.id', $parent));
         $this->get('/manage/orders')->assertForbidden();
         $admin = User::factory()->create();
         $admin->assignRole('ADMIN');
@@ -39,6 +42,7 @@ class CustomerOrderPagesTest extends TestCase
     {
         [$buyer, $suborder, $product, $variant, $line] = $this->purchase();
         $original = DB::table('orderdetails')->where('id', $line)->first();
+        $code = DB::table('orders')->where('id', DB::table('suborders')->where('id', $suborder)->value('order_id'))->value('order_code');
         DB::table('products')->where('id', $product)->update(['name' => 'Changed after purchase']);
         DB::table('product_variants')->where('id', $variant)->update(['price' => '999999.00']);
         DB::table('useraddresses')->where('user_id', $buyer->id)->update(['address_detail' => 'New address']);
@@ -47,6 +51,7 @@ class CustomerOrderPagesTest extends TestCase
         app(OrderLifecycle::class)->transition($admin, $suborder, 'CONFIRMED');
         $this->actingAs($buyer)->getJson('/api/customer/purchases/'.$suborder)->assertOk()
             ->assertJsonPath('data.status', 'CONFIRMED')
+            ->assertJsonPath('data.order_code', $code)
             ->assertJsonPath('data.lines.0.product_name', $original->product_name)
             ->assertJsonPath('data.lines.0.unit_price', '100000')
             ->assertJsonPath('data.address.address_detail', '123 Đường Test')

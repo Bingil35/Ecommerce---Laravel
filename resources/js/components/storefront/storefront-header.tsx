@@ -210,7 +210,9 @@ export function StorefrontHeader() {
                                     </>
                                 )}
                                 <DropdownMenuItem asChild>
-                                    <Link href="/orders">Đơn mua của tôi</Link>
+                                    <Link href="/account/orders">
+                                        Đơn mua của tôi
+                                    </Link>
                                 </DropdownMenuItem>
                                 <DropdownMenuItem asChild>
                                     <Link href="/kala-xu">Kala Xu</Link>

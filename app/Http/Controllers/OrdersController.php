@@ -7,12 +7,11 @@ use App\Models\User;
 use App\Services\Cart\CustomerCart;
 use App\Services\Catalog\ProductCatalog;
 use App\Services\Orders\Checkout;
-use App\Services\Orders\CustomerOrders;
 use App\Services\Orders\CustomerReviews;
 use App\Services\Orders\OrderLifecycle;
 use App\Services\Orders\OrderQueries;
-use App\Services\Reviews\ProductReviews;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -38,14 +37,11 @@ class OrdersController
             'addresses' => DB::table('useraddresses')->where('user_id', $user->id)->orderByDesc('is_default')->get()]);
     }
 
-    public function page(Request $request): Response
+    public function page(Request $request): Response|RedirectResponse
     {
         return str_starts_with($request->path(), 'manage/')
             ? Inertia::render('orders/index', ['management' => true])
-            : Inertia::render('storefront/orders', [
-                'updates' => app(CustomerOrders::class)->recentUpdates($this->user($request)),
-                'reviewUpdates' => app(ProductReviews::class)->recentNotifications($this->user($request)),
-            ])->withViewData(['appearance' => 'light', 'lightOnly' => true]);
+            : to_route('account.orders', $request->query());
     }
 
     public function index(Request $request, OrderQueries $orders): JsonResponse
@@ -55,12 +51,11 @@ class OrdersController
         return ApiResponse::success('Danh sách đơn hàng.', $orders->listing($this->user($request), str_contains($request->path(), '/manage/'), $input['status'] ?? null));
     }
 
-    public function detailPage(Request $request, string $suborder, OrderQueries $orders): Response
+    public function detailPage(Request $request, string $suborder, OrderQueries $orders): RedirectResponse
     {
-        $orders->query($this->user($request))->where('s.id', $suborder)->firstOrFail();
+        $order = $orders->query($this->user($request))->where('s.id', $suborder)->firstOrFail();
 
-        return Inertia::render('storefront/order-detail', ['suborderId' => $suborder])
-            ->withViewData(['appearance' => 'light', 'lightOnly' => true]);
+        return to_route('account.orders.show', ['order' => $order->order_id]);
     }
 
     public function show(Request $request, string $suborder, OrderQueries $orders): JsonResponse
