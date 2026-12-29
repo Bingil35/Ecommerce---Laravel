@@ -10,6 +10,7 @@ use App\Services\Orders\OrderQueries;
 use App\Services\Reviews\ProductReviews;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -47,9 +48,18 @@ class OrderPageController extends Controller
         ]);
     }
 
-    public function show(#[CurrentUser] User $user, string $order): Response
+    public function show(#[CurrentUser] User $user, string $order): Response|RedirectResponse
     {
-        return $this->render('storefront/order', ['order' => $this->orders->detail($user, $order)]);
+        if ($this->purchases->query($user)->where('s.id', $order)->exists()) {
+            return $this->render('storefront/order', ['order' => $this->purchases->find($user, $order)]);
+        }
+        // Old parent-order links remain usable without exposing a combined detail page.
+        $shops = $this->purchases->query($user)->where('o.id', $order)->orderBy('s.id')->pluck('s.id');
+        abort_if($shops->isEmpty(), 404);
+
+        return $shops->count() === 1
+            ? to_route('account.orders.show', ['order' => $shops->first()])
+            : to_route('account.orders');
     }
 
     /** @return LengthAwarePaginator<int, stdClass> */

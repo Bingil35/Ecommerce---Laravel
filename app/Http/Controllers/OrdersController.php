@@ -55,7 +55,7 @@ class OrdersController
     {
         $order = $orders->query($this->user($request))->where('s.id', $suborder)->firstOrFail();
 
-        return to_route('account.orders.show', ['order' => $order->order_id]);
+        return to_route('account.orders.show', ['order' => $order->id]);
     }
 
     public function show(Request $request, string $suborder, OrderQueries $orders): JsonResponse

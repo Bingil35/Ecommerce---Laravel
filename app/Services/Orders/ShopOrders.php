@@ -27,7 +27,8 @@ class ShopOrders
     {
         return $this->owned($shop)
             ->when($status, fn (Builder $query) => $query->where('s.status', $status?->value))
-            ->when($search !== '', fn (Builder $query) => $query->whereLike('o.order_code', '%'.$search.'%'))
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $codes) => $codes
+                ->whereLike('s.order_code', '%'.$search.'%')->orWhereLike('o.order_code', '%'.$search.'%')))
             ->orderByDesc('s.created_at')->orderByDesc('s.id')
             ->paginate(15)
             ->appends(array_filter(['status' => $status?->value, 'search' => $search], fn ($value) => filled($value)))
@@ -129,7 +130,7 @@ class ShopOrders
                 : 'Cửa hàng đã bàn giao đơn hàng để vận chuyển.';
             OrderHistory::record($row->id, $current, $next, $actor, $message);
             if ($row->user_id !== null) {
-                $this->notifications->send((int) $row->user_id, 'ORDER', $row->order_id,
+                $this->notifications->send((int) $row->user_id, 'SUBORDER', $row->id,
                     $row->order_code.' · '.$next->label(), $shop->shop_name.': '.$message);
             }
 
@@ -142,7 +143,7 @@ class ShopOrders
         return DB::table('suborders as s')->where('s.shop_id', $shop->id)
             ->join('orders as o', 'o.id', '=', 's.order_id')
             ->join('orderaddresses as a', 'a.id', '=', 's.order_address_id')
-            ->select('s.id', 's.order_id', 'o.order_code', 's.status', 's.total_amount', 's.created_at', 'a.recipient_name')
+            ->select('s.id', 's.order_id', 's.order_code', 's.status', 's.total_amount', 's.created_at', 'a.recipient_name')
             ->selectSub(DB::table('orderdetails')->whereColumn('suborder_id', 's.id')->selectRaw('COALESCE(SUM(quantity), 0)'), 'item_count');
     }
 

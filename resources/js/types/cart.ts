@@ -108,6 +108,7 @@ export type OrderSummary = {
     } | null;
     suborders: {
         id: string;
+        orderCode: string;
         shopName: string;
         status: string;
         subtotal: string;

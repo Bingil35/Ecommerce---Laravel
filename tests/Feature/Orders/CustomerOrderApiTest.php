@@ -147,7 +147,8 @@ class CustomerOrderApiTest extends TestCase
         $audit = DB::table('ordercancellationaudits')->sole();
         $this->assertSame([$this->buyer->id, $order, $coupon->id, 'Đặt nhầm số lượng', 'LEVEL_1'],
             [(int) $audit->user_id, $audit->order_id, $audit->coupon_id, $audit->cancellation_reason, $audit->risk_level]);
-        $this->assertSame(1, DB::table('notifications')->where('user_id', $this->wood->owner_user_id)->where('reference_type', 'ORDER')->count());
+        $this->assertSame(1, DB::table('notifications')->where('user_id', $this->wood->owner_user_id)
+            ->where('reference_type', 'SUBORDER')->where('reference_id', $this->suborder($order, $this->wood))->count());
     }
 
     public function test_cancelling_every_suborder_cancels_the_payment(): void

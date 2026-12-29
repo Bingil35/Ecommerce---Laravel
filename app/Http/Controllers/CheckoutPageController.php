@@ -101,7 +101,7 @@ class CheckoutPageController extends Controller
 
         $suborders = DB::table('suborders as s')->join('shops as sh', 'sh.id', '=', 's.shop_id')
             ->where('s.order_id', $row->id)->orderBy('sh.shop_name')->orderBy('s.id')
-            ->get(['s.id', 's.status', 's.subtotal', 's.total_amount', 's.discount_amount', 's.order_address_id', 'sh.shop_name']);
+            ->get(['s.id', 's.order_code', 's.status', 's.subtotal', 's.total_amount', 's.discount_amount', 's.order_address_id', 'sh.shop_name']);
         $details = DB::table('orderdetails')->whereIn('suborder_id', $suborders->pluck('id'))->orderBy('product_name')
             ->get(['suborder_id', 'product_name', 'price', 'quantity'])->groupBy('suborder_id');
         $address = DB::table('orderaddresses')->where('id', $suborders->first()?->order_address_id)
@@ -122,6 +122,7 @@ class CheckoutPageController extends Controller
             ],
             'suborders' => $suborders->map(fn ($suborder) => [
                 'id' => $suborder->id,
+                'orderCode' => $suborder->order_code,
                 'shopName' => $suborder->shop_name,
                 'status' => $suborder->status,
                 'subtotal' => $money($suborder->subtotal),

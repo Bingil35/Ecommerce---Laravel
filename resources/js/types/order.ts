@@ -30,6 +30,7 @@ export type OrderReview = {
 export type CustomerOrder = {
     id: string;
     order_id: string;
+    /** Mã riêng của đơn shop, không phải mã lần thanh toán. */
     order_code: string;
     status: OrderStatus;
     shop_name: string;

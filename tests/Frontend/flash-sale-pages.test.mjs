@@ -157,7 +157,7 @@ await test('public Flash Sale uses the storefront while campaign management keep
     const { app, AppLayout } = createHarness();
     assert.equal(app.layout('storefront/flash-sales'), null);
     assert.equal(app.layout('storefront/orders'), null);
-    assert.equal(app.layout('storefront/order-detail'), null);
+    assert.equal(app.layout('storefront/order'), null);
     assert.equal(app.layout('flash-sales/manage'), AppLayout);
 });
 

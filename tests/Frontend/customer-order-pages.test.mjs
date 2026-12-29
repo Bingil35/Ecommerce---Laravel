@@ -55,7 +55,8 @@ function fixture(status = 'PENDING') {
     return {
         id: status === 'COMPLETED' ? 'completed-order' : 'pending-order',
         order_id: 'parent-order',
-        order_code: 'DH261229-ABC123',
+        order_code:
+            status === 'COMPLETED' ? 'DH261229-DEF456' : 'DH261229-ABC123',
         status,
         shop_name: 'Shop Kala',
         created_at: '2026-12-29T07:00:00Z',
@@ -121,6 +122,9 @@ async function withPage(page, orders, check, { perPage = 20 } = {}) {
     };
     const modules = new Map();
     const stubs = new Map([
+        ['@/routes', { products: () => '/products' }],
+        ['@/routes/account', { orders: () => '/account/orders' }],
+        ['@/routes/account/orders', { show: (id) => `/account/orders/${id}` }],
         ['lucide-react', icons],
         [
             '@inertiajs/react',
@@ -257,15 +261,26 @@ async function withPage(page, orders, check, { perPage = 20 } = {}) {
             root.render(
                 createElement(
                     Component,
-                    page === 'order-detail'
-                        ? { suborderId: orders[0]?.id ?? 'missing' }
-                        : page === 'order'
+                    page === 'order'
+                        ? { order: structuredClone(orders[0]) }
+                        : page === 'order-placed'
                           ? {
                                 order: {
                                     id: 'parent-order',
-                                    orderCode: 'DH261229-ABC123',
+                                    orderCode: 'INTERNAL-PARENT-CODE',
                                     total: '178000',
-                                    suborders: orders.map(({ id }) => ({ id })),
+                                    suborders: orders.map((order) => ({
+                                        id: order.id,
+                                        orderCode: order.order_code,
+                                        shopName: order.shop_name,
+                                        total: order.total,
+                                        discountAmount: '11000',
+                                        items: order.lines.map((line) => ({
+                                            productName: line.product_name,
+                                            quantity: line.quantity,
+                                            total: line.line_total,
+                                        })),
+                                    })),
                                 },
                             }
                           : pageProps(),
@@ -312,7 +327,7 @@ await test('customer list has images, prices, detail links and server-side statu
             assert.doesNotMatch(document.body.textContent, /#PENDING/);
             assert.ok(
                 document.querySelector(
-                    'a[href="/account/orders/parent-order#shop-pending-order"]',
+                    'a[href="/account/orders/pending-order"]',
                 ),
             );
             assert.doesNotMatch(
@@ -323,12 +338,12 @@ await test('customer list has images, prices, detail links and server-side statu
             assert.equal(document.querySelectorAll('article').length, 1);
             assert.ok(
                 document.querySelector(
-                    'a[href="/account/orders/parent-order#shop-completed-order"]',
+                    'a[href="/account/orders/completed-order"]',
                 ),
             );
             assert.equal(
                 document.querySelector(
-                    'a[href="/account/orders/parent-order#shop-pending-order"]',
+                    'a[href="/account/orders/pending-order"]',
                 ),
                 null,
             );
@@ -355,7 +370,7 @@ await test('pagination visits the same account page and changing status resets t
             });
             assert.ok(
                 document.querySelector(
-                    'a[href="/account/orders/parent-order#shop-completed-order"]',
+                    'a[href="/account/orders/completed-order"]',
                 ),
             );
             await act(async () => button('Hoàn tất').click());
@@ -400,7 +415,8 @@ await test('cancelling from the list refreshes server props without fetching the
 });
 
 await test('detail shows address, purchased totals, discounts and real status history', async () => {
-    await withPage('order-detail', [fixture()], async () => {
+    await withPage('order', [fixture()], async ({ requests }) => {
+        assert.equal(requests.length, 0);
         for (const text of [
             'Chi tiết đơn',
             'Người mua test',
@@ -420,7 +436,7 @@ await test('detail shows address, purchased totals, discounts and real status hi
 });
 
 await test('cancellation asks for confirmation then refreshes the customer detail', async () => {
-    await withPage('order-detail', [fixture()], async ({ requests }) => {
+    await withPage('order', [fixture()], async ({ requests }) => {
         await act(async () => button('Hủy đơn').click());
         assert.ok(document.querySelector('[role="dialog"]'));
         assert.match(
@@ -456,76 +472,68 @@ await test('cancellation asks for confirmation then refreshes the customer detai
 });
 
 await test('receipt confirmation uses the shared order API and enables reviews after completion', async () => {
-    await withPage(
-        'order-detail',
-        [fixture('SHIPPING')],
-        async ({ requests }) => {
-            assert.equal(document.querySelector('form'), null);
-            await act(async () => button('Đã nhận hàng').click());
-            assert.ok(document.querySelector('[role="dialog"]'));
-            assert.equal(
-                requests.some((request) => request.method === 'POST'),
-                false,
-            );
-            await act(async () => button('Xác nhận đã nhận đủ hàng').click());
-            assert.deepEqual(
-                requests.find((request) => request.method === 'POST'),
-                {
-                    url: '/api/customer/orders/sub-orders/pending-order/confirm-received',
-                    method: 'POST',
-                    input: {},
-                },
-            );
-            assert.match(document.body.textContent, /Hoàn tất/);
-            assert.ok(document.querySelector('form'));
-            assert.equal(button('Đã nhận hàng'), undefined);
-            assert.equal(button('Hủy đơn'), undefined);
-        },
-    );
+    await withPage('order', [fixture('SHIPPING')], async ({ requests }) => {
+        assert.equal(document.querySelector('form'), null);
+        await act(async () => button('Đã nhận hàng').click());
+        assert.ok(document.querySelector('[role="dialog"]'));
+        assert.equal(
+            requests.some((request) => request.method === 'POST'),
+            false,
+        );
+        await act(async () => button('Xác nhận đã nhận đủ hàng').click());
+        assert.deepEqual(
+            requests.find((request) => request.method === 'POST'),
+            {
+                url: '/api/customer/orders/sub-orders/pending-order/confirm-received',
+                method: 'POST',
+                input: {},
+            },
+        );
+        assert.match(document.body.textContent, /Hoàn tất/);
+        assert.ok(document.querySelector('form'));
+        assert.equal(button('Đã nhận hàng'), undefined);
+        assert.equal(button('Hủy đơn'), undefined);
+    });
 });
 
 await test('completed order review submits the purchased product and displays pending moderation', async () => {
-    await withPage(
-        'order-detail',
-        [fixture('COMPLETED')],
-        async ({ requests }) => {
-            assert.equal(button('Hủy đơn'), undefined);
-            await act(async () =>
-                document.querySelector('button[aria-label="3 sao"]').click(),
-            );
-            await act(async () => {
-                const area = document.querySelector('textarea');
-                Object.getOwnPropertyDescriptor(
-                    HTMLTextAreaElement.prototype,
-                    'value',
-                ).set.call(area, 'Sản phẩm đúng mô tả, sử dụng tốt.');
-                area.dispatchEvent(new Event('input', { bubbles: true }));
-            });
-            await act(async () =>
-                document.querySelector('form').dispatchEvent(
-                    new Event('submit', {
-                        bubbles: true,
-                        cancelable: true,
-                    }),
-                ),
-            );
-            const request = requests.find((item) => item.method === 'POST');
-            assert.equal(
-                request.url,
-                '/api/customer/purchases/completed-order/reviews',
-            );
-            assert.equal(request.input.productId, 'product-COMPLETED');
-            assert.equal(request.input.rating, 3);
-            assert.match(document.body.textContent, /Đang chờ duyệt/);
-            assert.equal(document.querySelector('form'), null);
-        },
-    );
+    await withPage('order', [fixture('COMPLETED')], async ({ requests }) => {
+        assert.equal(button('Hủy đơn'), undefined);
+        await act(async () =>
+            document.querySelector('button[aria-label="3 sao"]').click(),
+        );
+        await act(async () => {
+            const area = document.querySelector('textarea');
+            Object.getOwnPropertyDescriptor(
+                HTMLTextAreaElement.prototype,
+                'value',
+            ).set.call(area, 'Sản phẩm đúng mô tả, sử dụng tốt.');
+            area.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await act(async () =>
+            document.querySelector('form').dispatchEvent(
+                new Event('submit', {
+                    bubbles: true,
+                    cancelable: true,
+                }),
+            ),
+        );
+        const request = requests.find((item) => item.method === 'POST');
+        assert.equal(
+            request.url,
+            '/api/customer/purchases/completed-order/reviews',
+        );
+        assert.equal(request.input.productId, 'product-COMPLETED');
+        assert.equal(request.input.rating, 3);
+        assert.match(document.body.textContent, /Đang chờ duyệt/);
+        assert.equal(document.querySelector('form'), null);
+    });
 });
 
-await test('main parent order route uses the new detail layout for every shop and one shared order code', async () => {
+await test('shop detail renders only the selected shop from initial server props', async () => {
     const first = fixture();
     const second = { ...fixture('COMPLETED'), shop_name: 'Shop thứ hai' };
-    await withPage('order', [first, second], async () => {
+    await withPage('order', [first, second], async ({ requests }) => {
         assert.equal(
             document.querySelectorAll('[data-testid="customer-storefront"]')
                 .length,
@@ -535,26 +543,55 @@ await test('main parent order route uses the new detail layout for every shop an
             document.querySelector('h1').textContent,
             /Chi tiết đơn DH261229-ABC123/,
         );
-        assert.ok(document.querySelector('#shop-pending-order'));
-        assert.ok(document.querySelector('#shop-completed-order'));
-        assert.match(document.body.textContent, /Shop thứ hai/);
-        assert.match(document.body.textContent, /178\.000₫/);
+        assert.equal(requests.length, 0);
+        assert.match(document.body.textContent, /Shop Kala/);
+        assert.doesNotMatch(
+            document.body.textContent,
+            /Shop thứ hai|DEF456|178\.000₫/,
+        );
+        assert.match(document.body.textContent, /89\.000₫/);
         assert.ok(document.querySelector('a[href="/account/orders"]'));
         assert.equal(document.querySelector('a[href="/orders"]'), null);
         assert.doesNotMatch(document.body.textContent, /#PENDING|#COMPLETE/);
     });
 });
 
-await test('empty and inaccessible orders show useful states', async () => {
+await test('empty purchases show a link back to products', async () => {
     await withPage('orders', [], async () => {
         assert.match(document.body.textContent, /Bạn chưa có đơn hàng nào/);
         assert.ok(document.querySelector('a[href="/products"]'));
     });
-    await withPage('order-detail', [], async () => {
-        assert.match(
-            document.querySelector('[role="alert"]').textContent,
-            /Không tìm thấy đơn hàng/,
-        );
-        assert.equal(document.querySelector('img'), null);
-    });
+});
+
+await test('checkout receipt shows separate shop codes and links without exposing the parent order code', async () => {
+    await withPage(
+        'order-placed',
+        [fixture(), fixture('COMPLETED')],
+        async () => {
+            assert.match(document.body.textContent, /Đã tạo 2 đơn hàng/);
+            assert.match(document.body.textContent, /DH261229-ABC123/);
+            assert.match(document.body.textContent, /DH261229-DEF456/);
+            assert.doesNotMatch(
+                document.body.textContent,
+                /INTERNAL-PARENT-CODE/,
+            );
+            assert.ok(
+                document.querySelector(
+                    'a[href="/account/orders/pending-order"]',
+                ),
+            );
+            assert.ok(
+                document.querySelector(
+                    'a[href="/account/orders/completed-order"]',
+                ),
+            );
+            assert.ok(document.querySelector('a[href="/account/orders"]'));
+            assert.equal(
+                document.querySelector(
+                    'a[href="/account/orders/parent-order"]',
+                ),
+                null,
+            );
+        },
+    );
 });

@@ -30,8 +30,9 @@ class CustomerOrderPagesTest extends TestCase
         $parent = DB::table('suborders')->where('id', $suborder)->value('order_id');
         $this->actingAs($buyer)->get('/orders')->assertRedirect('/account/orders');
         $this->get('/account/orders')->assertOk()->assertInertia(fn (Assert $page) => $page->component('storefront/orders'));
-        $this->get('/orders/'.$suborder)->assertRedirect('/account/orders/'.$parent);
-        $this->get('/account/orders/'.$parent)->assertOk()->assertInertia(fn (Assert $page) => $page->component('storefront/order')->where('order.id', $parent));
+        $this->get('/orders/'.$suborder)->assertRedirect('/account/orders/'.$suborder);
+        $this->get('/account/orders/'.$parent)->assertRedirect('/account/orders/'.$suborder);
+        $this->get('/account/orders/'.$suborder)->assertOk()->assertInertia(fn (Assert $page) => $page->component('storefront/order')->where('order.id', $suborder));
         $this->get('/manage/orders')->assertForbidden();
         $admin = User::factory()->create();
         $admin->assignRole('ADMIN');
@@ -42,7 +43,7 @@ class CustomerOrderPagesTest extends TestCase
     {
         [$buyer, $suborder, $product, $variant, $line] = $this->purchase();
         $original = DB::table('orderdetails')->where('id', $line)->first();
-        $code = DB::table('orders')->where('id', DB::table('suborders')->where('id', $suborder)->value('order_id'))->value('order_code');
+        $code = DB::table('suborders')->where('id', $suborder)->value('order_code');
         DB::table('products')->where('id', $product)->update(['name' => 'Changed after purchase']);
         DB::table('product_variants')->where('id', $variant)->update(['price' => '999999.00']);
         DB::table('useraddresses')->where('user_id', $buyer->id)->update(['address_detail' => 'New address']);

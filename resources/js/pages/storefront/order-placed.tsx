@@ -3,6 +3,7 @@ import { CircleCheck, MapPin, Store } from 'lucide-react';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
 import { formatPrice } from '@/lib/storefront';
 import { products } from '@/routes';
+import { orders as ordersPage } from '@/routes/account';
 import { show as orderPage } from '@/routes/account/orders';
 import type { OrderSummary } from '@/types';
 
@@ -27,11 +28,8 @@ export default function OrderPlaced({ order }: { order: OrderSummary }) {
                             Đặt hàng thành công
                         </h1>
                         <p className="text-sm text-kala-muted">
-                            Mã đơn{' '}
-                            <strong className="text-kala-navy">
-                                {order.orderCode}
-                            </strong>{' '}
-                            · Thanh toán khi nhận hàng · Tổng{' '}
+                            Đã tạo {order.suborders.length} đơn hàng · Thanh
+                            toán khi nhận hàng · Tổng{' '}
                             <strong className="text-kala-blue">
                                 {formatPrice(order.total)}
                             </strong>
@@ -77,6 +75,17 @@ export default function OrderPlaced({ order }: { order: OrderSummary }) {
                                     Chờ xác nhận
                                 </span>
                             </header>
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                                <span>
+                                    Mã đơn <strong>{suborder.orderCode}</strong>
+                                </span>
+                                <Link
+                                    href={orderPage(suborder.id)}
+                                    className="font-medium text-kala-blue hover:underline"
+                                >
+                                    Xem chi tiết đơn
+                                </Link>
+                            </div>
                             <ul className="divide-y divide-kala-field-border/60 text-sm">
                                 {suborder.items.map((item, index) => (
                                     <li
@@ -93,7 +102,7 @@ export default function OrderPlaced({ order }: { order: OrderSummary }) {
                             <dl className="space-y-1 border-t border-kala-field-border/60 px-4 py-3 text-sm">
                                 {Number(suborder.discountAmount) > 0 && (
                                     <div className="flex justify-between text-emerald-700">
-                                        <dt>Voucher shop</dt>
+                                        <dt>Giảm giá (voucher/Xu)</dt>
                                         <dd>
                                             −
                                             {formatPrice(
@@ -112,10 +121,10 @@ export default function OrderPlaced({ order }: { order: OrderSummary }) {
 
                     <div className="flex flex-wrap justify-center gap-3">
                         <Link
-                            href={orderPage(order.id)}
+                            href={ordersPage()}
                             className="inline-block rounded-full border border-kala-blue px-6 py-2.5 text-sm font-medium text-kala-blue hover:bg-kala-panel"
                         >
-                            Xem đơn hàng
+                            Đơn mua của tôi
                         </Link>
                         <Link
                             href={products()}

@@ -210,7 +210,7 @@ function OrderResults({
                             <span>
                                 Đơn{' '}
                                 <Link
-                                    href={`/account/orders/${order.order_id}#shop-${order.id}`}
+                                    href={`/account/orders/${order.id}`}
                                     className="font-medium text-kala-navy hover:text-kala-blue"
                                 >
                                     {order.order_code}
@@ -227,7 +227,7 @@ function OrderResults({
                         </div>
                         {order.lines.length > 2 && (
                             <Link
-                                href={`/account/orders/${order.order_id}#shop-${order.id}`}
+                                href={`/account/orders/${order.id}`}
                                 className="mb-4 block text-xs text-kala-blue"
                             >
                                 Xem thêm {order.lines.length - 2} sản phẩm trong
@@ -266,7 +266,7 @@ function OrderResults({
                                 />
                             )}
                             <Link
-                                href={`/account/orders/${order.order_id}#shop-${order.id}`}
+                                href={`/account/orders/${order.id}`}
                                 className={primaryOrderButton}
                             >
                                 {order.status === 'COMPLETED' &&

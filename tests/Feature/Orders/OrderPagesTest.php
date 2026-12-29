@@ -54,7 +54,7 @@ class OrderPagesTest extends TestCase
             ->where('status', 'PENDING')
             ->where('orders.data.0.order_id', $this->order)
             ->where('orders.data.0.lines.0.quantity', 2)
-            ->where('orders.data.0.order_code', DB::table('orders')->where('id', $this->order)->value('order_code'))
+            ->where('orders.data.0.order_code', DB::table('suborders')->where('order_id', $this->order)->value('order_code'))
             ->where('statuses.0', ['value' => 'PENDING', 'label' => 'Chờ xác nhận']));
         // Tham số sai: về danh sách đầy đủ.
         $this->get('/account/orders?status=SAI&page=-1')->assertOk()->assertInertia(fn (Assert $page) => $page
@@ -71,9 +71,13 @@ class OrderPagesTest extends TestCase
 
     public function test_the_detail_page_is_only_for_the_buyer(): void
     {
-        $this->get("/account/orders/{$this->order}")->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->component('storefront/order')->where('order.total', '250000.00')->where('order.suborders.0.canCancel', true));
-        $this->actingAs($this->customer())->get("/account/orders/{$this->order}")->assertNotFound();
+        $suborder = DB::table('suborders')->where('order_id', $this->order)->value('id');
+        $this->get("/account/orders/$suborder")->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('storefront/order')->where('order.id', $suborder)->where('order.total', '250000')
+            ->where('order.status', 'PENDING')->has('order.lines', 1)->missing('order.suborders'));
+        $this->get("/account/orders/{$this->order}")->assertRedirect('/account/orders/'.$suborder);
+        $this->actingAs($this->customer())->get("/account/orders/$suborder")->assertNotFound();
+        $this->get("/account/orders/{$this->order}")->assertNotFound();
         $this->assertSame(1, DB::table('orders')->count());
     }
 

@@ -88,8 +88,11 @@ class ShopOrderTest extends TestCase
         $list = $this->getJson('/api/shop-owner/orders?status=PENDING')->assertOk()
             ->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.id', $this->own);
         $code = $list->json('data.data.0.code');
+        $this->assertSame(DB::table('suborders')->where('id', $this->own)->value('order_code'), $code);
 
         $this->getJson('/api/shop-owner/orders?search='.rawurlencode($code))->assertOk()->assertJsonPath('data.total', 1);
+        $this->getJson('/api/shop-owner/orders?search='.DB::table('orders')->where('id', $this->order)->value('order_code'))
+            ->assertOk()->assertJsonPath('data.total', 1);
         $this->getJson('/api/shop-owner/orders?search=nonexistent')->assertOk()->assertJsonPath('data.total', 0);
         $this->getJson('/api/shop-owner/orders?status=SHIPPING')->assertOk()->assertJsonPath('data.total', 0);
         $this->getJson('/api/shop-owner/orders?status[]=PENDING')->assertUnprocessable();
@@ -127,11 +130,12 @@ class ShopOrderTest extends TestCase
         ]);
         $this->assertDatabaseCount('orderstatushistories', 4);
         $this->assertSame(2, DB::table('notifications')->where('user_id', $this->buyer->id)
-            ->where('reference_type', 'ORDER')->where('reference_id', $this->order)->count());
+            ->where('reference_type', 'SUBORDER')->where('reference_id', $this->own)->count());
         $this->assertDatabaseHas('suborders', ['id' => $this->other, 'status' => 'PENDING']);
         $this->assertDatabaseHas('inventories', ['variant_id' => $this->variant, 'quantity' => 10, 'reserved_quantity' => 2, 'sold_quantity' => 0]);
 
-        $this->actingAs($this->buyer)->get('/account/orders')->assertInertia(fn (Assert $page) => $page->has('updates', 2));
+        $this->actingAs($this->buyer)->get('/account/orders')->assertInertia(fn (Assert $page) => $page
+            ->has('updates', 2)->where('updates.0.orderId', $this->own));
         $this->postJson("/api/customer/orders/sub-orders/$this->own/confirm-received")->assertOk()
             ->assertJsonPath('data.paymentStatus', 'PENDING');
         $this->assertDatabaseHas('suborders', ['id' => $this->own, 'status' => 'DELIVERED']);

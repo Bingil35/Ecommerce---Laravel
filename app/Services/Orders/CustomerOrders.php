@@ -36,9 +36,11 @@ class CustomerOrders
     /** @return list<array{id: string, orderId: string, title: string, content: string, createdAt: string|null}> */
     public function recentUpdates(User $user): array
     {
-        $updates = DB::table('notifications as n')->join('orders as o', 'o.id', '=', 'n.reference_id')
+        $updates = DB::table('notifications as n')
+            ->leftJoin('suborders as target', fn ($join) => $join->on('target.id', '=', 'n.reference_id')->where('n.reference_type', 'SUBORDER'))
+            ->join('orders as o', 'o.id', '=', DB::raw("CASE WHEN n.reference_type = 'SUBORDER' THEN target.order_id ELSE n.reference_id END"))
             ->leftJoin('notification_sequences as seq', 'seq.notification_id', '=', 'n.id')
-            ->where('n.reference_type', 'ORDER')->where('n.user_id', $user->id)->where('o.user_id', $user->id)
+            ->whereIn('n.reference_type', ['ORDER', 'SUBORDER'])->where('n.user_id', $user->id)->where('o.user_id', $user->id)
             ->orderByDesc('n.created_at')->orderByRaw('COALESCE(seq.id, 0) DESC')->orderByDesc('n.id')->limit(5)
             ->get(['n.id', 'n.reference_id', 'n.title', 'n.content', 'n.created_at'])
             ->map(fn (stdClass $row) => [
@@ -170,7 +172,7 @@ class CustomerOrders
             $this->audit->record($user, $suborder, $couponId === null ? null : (string) $couponId, $reason);
             $this->recalculateOrder((string) $suborder->order_id);
             $this->settlePayment((string) $suborder->order_id);
-            $this->notifications->send((int) $suborder->owner_user_id, 'ORDER', (string) $suborder->order_id,
+            $this->notifications->send((int) $suborder->owner_user_id, 'SUBORDER', (string) $suborder->id,
                 'Khách đã hủy đơn '.$suborder->order_code, "Lý do: $reason");
             event(new SuborderTransitioned($suborder->id, 'PENDING', 'CANCELLED'));
 
@@ -210,7 +212,7 @@ class CustomerOrders
             OrderHistory::record($suborder->id, OrderStatus::Shipping, OrderStatus::Delivered, $user, 'Khách xác nhận đã nhận hàng.');
 
             $this->settlePayment((string) $suborder->order_id);
-            $this->notifications->send((int) $suborder->owner_user_id, 'ORDER', (string) $suborder->order_id,
+            $this->notifications->send((int) $suborder->owner_user_id, 'SUBORDER', (string) $suborder->id,
                 'Khách đã nhận đơn '.$suborder->order_code, 'Đơn hàng đã được giao thành công.');
             event(new SuborderTransitioned($suborder->id, 'SHIPPING', 'COMPLETED'));
 
@@ -242,7 +244,7 @@ class CustomerOrders
             ->join('orders as o', 'o.id', '=', 's.order_id')
             ->join('shops as sh', 'sh.id', '=', 's.shop_id')
             ->where('s.id', $suborderId)->where('o.user_id', $user->id)->lockForUpdate()
-            ->first(['s.id', 's.status', 's.order_id', 'o.order_code', 'o.created_at as ordered_at', 'o.payment_status', 'sh.owner_user_id']);
+            ->first(['s.id', 's.status', 's.order_id', 's.order_code', 'o.created_at as ordered_at', 'o.payment_status', 'sh.owner_user_id']);
         abort_if($suborder === null, 404, 'Không tìm thấy đơn hàng.');
 
         return $suborder;
@@ -289,7 +291,7 @@ class CustomerOrders
         return DB::table('suborders as s')->join('shops as sh', 'sh.id', '=', 's.shop_id')
             ->whereIn('s.order_id', $orderIds)->when($status, fn ($query) => $query->where('s.status', $status?->value))
             ->orderBy('sh.shop_name')->orderBy('s.id')
-            ->get(['s.id', 's.order_id', 's.status', 's.subtotal', 's.discount_amount', 's.total_amount', 's.order_address_id',
+            ->get(['s.id', 's.order_id', 's.order_code', 's.status', 's.subtotal', 's.discount_amount', 's.total_amount', 's.order_address_id',
                 'sh.id as shop_id', 'sh.shop_name', 'sh.slug as shop_slug']);
     }
 
@@ -300,6 +302,7 @@ class CustomerOrders
 
         return [
             'id' => (string) $suborder->id,
+            'orderCode' => (string) $suborder->order_code,
             'shop' => ['id' => (string) $suborder->shop_id, 'name' => (string) $suborder->shop_name, 'slug' => (string) $suborder->shop_slug],
             'status' => $status->value,
             'statusLabel' => $status->label(),

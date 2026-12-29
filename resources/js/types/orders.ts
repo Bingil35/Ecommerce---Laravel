@@ -24,6 +24,7 @@ export type OrderItem = {
 
 export type SuborderSummary = {
     id: string;
+    orderCode: string;
     shop: { id: string; name: string; slug: string };
     status: OrderStatus;
     statusLabel: string;
