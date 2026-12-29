@@ -94,8 +94,31 @@ function fixture(status = 'PENDING') {
     };
 }
 
-async function withPage(page, orders, check) {
+async function withPage(page, orders, check, { perPage = 20 } = {}) {
     const requests = [];
+    let currentStatus = '';
+    let currentPage = 1;
+    let renderPage;
+    const pageProps = () => {
+        const status =
+            currentStatus === 'DELIVERED' ? 'COMPLETED' : currentStatus;
+        const filtered = orders.filter(
+            (order) => !status || order.status === status,
+        );
+        return {
+            status: currentStatus,
+            orders: {
+                data: structuredClone(
+                    filtered.slice(
+                        (currentPage - 1) * perPage,
+                        currentPage * perPage,
+                    ),
+                ),
+                current_page: currentPage,
+                last_page: Math.max(1, Math.ceil(filtered.length / perPage)),
+            },
+        };
+    };
     const modules = new Map();
     const stubs = new Map([
         ['lucide-react', icons],
@@ -103,7 +126,21 @@ async function withPage(page, orders, check) {
             '@inertiajs/react',
             {
                 Head: () => null,
-                router: { reload: () => undefined },
+                router: {
+                    get: (url, input, options) => {
+                        requests.push({ url, method: 'INERTIA_GET', input });
+                        currentStatus = input.status ?? '';
+                        currentPage = input.page ?? 1;
+                        options.onStart?.();
+                        renderPage();
+                        options.onFinish?.();
+                    },
+                    reload: (options) => {
+                        requests.push({ method: 'INERTIA_RELOAD' });
+                        renderPage();
+                        options.onFinish?.();
+                    },
+                },
                 Link: ({ href, children, ...props }) =>
                     createElement('a', { href, ...props }, children),
             },
@@ -216,7 +253,7 @@ async function withPage(page, orders, check) {
     const root = createRoot(container);
     try {
         const Component = load(`@/pages/storefront/${page}`).default;
-        await act(async () =>
+        renderPage = () =>
             root.render(
                 createElement(
                     Component,
@@ -231,10 +268,10 @@ async function withPage(page, orders, check) {
                                     suborders: orders.map(({ id }) => ({ id })),
                                 },
                             }
-                          : {},
+                          : pageProps(),
                 ),
-            ),
-        );
+            );
+        await act(async () => renderPage());
         await check({ requests, container });
     } finally {
         await act(async () => root.unmount());
@@ -257,6 +294,15 @@ await test('customer list has images, prices, detail links and server-side statu
                 document.querySelector('[data-testid="customer-storefront"]'),
             );
             assert.equal(document.querySelectorAll('article').length, 2);
+            assert.equal(
+                requests.length,
+                0,
+                'initial orders render from server props without an extra API call',
+            );
+            assert.equal(
+                document.querySelector('[aria-label="Đang tải đơn hàng"]'),
+                null,
+            );
             assert.equal(
                 document.querySelector('img').getAttribute('src'),
                 '/orders/private-image',
@@ -286,12 +332,71 @@ await test('customer list has images, prices, detail links and server-side statu
                 ),
                 null,
             );
-            assert.equal(
-                requests.at(-1).url,
-                '/api/customer/purchases?page=1&status=COMPLETED',
-            );
+            assert.deepEqual(requests.at(-1), {
+                url: '/account/orders',
+                method: 'INERTIA_GET',
+                input: { status: 'DELIVERED' },
+            });
         },
     );
+});
+
+await test('pagination visits the same account page and changing status resets to the first page', async () => {
+    await withPage(
+        'orders',
+        [fixture(), fixture('COMPLETED')],
+        async ({ requests }) => {
+            assert.equal(requests.length, 0);
+            await act(async () => button('Sau').click());
+            assert.deepEqual(requests.at(-1), {
+                url: '/account/orders',
+                method: 'INERTIA_GET',
+                input: { page: 2 },
+            });
+            assert.ok(
+                document.querySelector(
+                    'a[href="/account/orders/parent-order#shop-completed-order"]',
+                ),
+            );
+            await act(async () => button('Hoàn tất').click());
+            assert.deepEqual(requests.at(-1), {
+                url: '/account/orders',
+                method: 'INERTIA_GET',
+                input: { status: 'DELIVERED' },
+            });
+            assert.equal(
+                requests.some((request) => request.method === 'GET'),
+                false,
+            );
+        },
+        { perPage: 1 },
+    );
+});
+
+await test('cancelling from the list refreshes server props without fetching the purchases list again', async () => {
+    await withPage('orders', [fixture()], async ({ requests }) => {
+        await act(async () => button('Hủy đơn').click());
+        await act(async () => {
+            const area = document.querySelector('[role="dialog"] textarea');
+            Object.getOwnPropertyDescriptor(
+                HTMLTextAreaElement.prototype,
+                'value',
+            ).set.call(area, 'Không còn nhu cầu mua sản phẩm.');
+            area.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await act(async () => button('Xác nhận hủy đơn').click());
+        assert.match(document.body.textContent, /Đã hủy/);
+        assert.equal(
+            requests.filter((request) => request.method === 'INERTIA_RELOAD')
+                .length,
+            1,
+        );
+        assert.equal(
+            requests.some((request) => request.method === 'GET'),
+            false,
+        );
+        assert.equal(button('Hủy đơn'), undefined);
+    });
 });
 
 await test('detail shows address, purchased totals, discounts and real status history', async () => {

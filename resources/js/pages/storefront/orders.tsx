@@ -1,13 +1,12 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { ArrowRight, PackageSearch, Store, Truck } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Pager, useCommerce } from '@/components/commerce';
+import { useState } from 'react';
+import { Pager } from '@/components/commerce';
 import type { Page } from '@/components/commerce';
 import {
     CancelOrderButton,
     ConfirmReceiptButton,
     CustomerOrdersShell,
-    orderButton,
     orderDate,
     OrderProductRow,
     OrderStatusBadge,
@@ -26,18 +25,50 @@ type Update = {
     product?: { slug: string | null };
 };
 export default function Orders({
+    orders,
     status: initialStatus = '',
     updates = [],
     reviewUpdates = [],
 }: {
+    orders: Page<CustomerOrder>;
     status?: OrderStatus | 'DELIVERED' | null | '';
     updates?: Update[];
     reviewUpdates?: Update[];
 }) {
-    const [status, setStatus] = useState<OrderStatus | ''>(
-        initialStatus === 'DELIVERED' ? 'COMPLETED' : (initialStatus ?? ''),
-    );
-    const [page, setPage] = useState(1);
+    const status =
+        initialStatus === 'DELIVERED' ? 'COMPLETED' : (initialStatus ?? '');
+    const [loading, setLoading] = useState(false);
+    const visit = (nextStatus: OrderStatus | '', page = 1) => {
+        router.get(
+            '/account/orders',
+            {
+                ...(nextStatus
+                    ? {
+                          status:
+                              nextStatus === 'COMPLETED'
+                                  ? 'DELIVERED'
+                                  : nextStatus,
+                      }
+                    : {}),
+                ...(page > 1 ? { page } : {}),
+            },
+            {
+                only: ['orders', 'status'],
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onStart: () => setLoading(true),
+                onFinish: () => setLoading(false),
+            },
+        );
+    };
+    const load = () =>
+        new Promise<void>((resolve) => {
+            router.reload({
+                only: ['orders', 'updates', 'reviewUpdates'],
+                onFinish: () => resolve(),
+            });
+        });
     return (
         <>
             <Head title="Đơn mua của tôi" />
@@ -97,10 +128,8 @@ export default function Orders({
                             key={tab.value}
                             type="button"
                             aria-pressed={status === tab.value}
-                            onClick={() => {
-                                setStatus(tab.value as OrderStatus | '');
-                                setPage(1);
-                            }}
+                            disabled={loading}
+                            onClick={() => visit(tab.value as OrderStatus | '')}
                             className={cn(
                                 'shrink-0 rounded-lg px-4 py-3 text-sm font-medium whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-kala-blue',
                                 status === tab.value
@@ -112,63 +141,33 @@ export default function Orders({
                         </button>
                     ))}
                 </nav>
-                <OrderResults
-                    key={`${status}:${page}`}
-                    status={status}
-                    page={page}
-                    onPage={setPage}
-                />
+                <div
+                    aria-busy={loading}
+                    className={loading ? 'opacity-60' : undefined}
+                >
+                    <OrderResults
+                        data={orders}
+                        status={status}
+                        load={load}
+                        onPage={(page) => visit(status, page)}
+                    />
+                </div>
             </CustomerOrdersShell>
         </>
     );
 }
 
 function OrderResults({
+    data,
+    load,
     status,
-    page,
     onPage,
 }: {
+    data: Page<CustomerOrder>;
+    load: () => Promise<void>;
     status: OrderStatus | '';
-    page: number;
     onPage: (page: number) => void;
 }) {
-    const { data, error, load } = useCommerce<Page<CustomerOrder>>(
-        `/api/customer/purchases?page=${page}${status ? `&status=${status}` : ''}`,
-    );
-    useEffect(() => {
-        if (data && page > data.last_page) onPage(data.last_page);
-    }, [data, page, onPage]);
-    if (error)
-        return (
-            <div
-                role="alert"
-                className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700"
-            >
-                {error}
-                <button
-                    type="button"
-                    onClick={() => void load()}
-                    className={cn(orderButton, 'ml-3')}
-                >
-                    Thử lại
-                </button>
-            </div>
-        );
-    if (!data)
-        return (
-            <div
-                role="status"
-                aria-label="Đang tải đơn hàng"
-                className="space-y-4"
-            >
-                {[1, 2, 3].map((i) => (
-                    <div
-                        key={i}
-                        className="h-52 animate-pulse rounded-xl border border-kala-field-border/50 bg-white"
-                    />
-                ))}
-            </div>
-        );
     if (data.data.length === 0)
         return (
             <div className="rounded-2xl border border-dashed border-kala-field-border bg-white px-5 py-16 text-center">
@@ -294,7 +293,11 @@ function OrderResults({
                 </article>
             ))}
             {data.last_page > 1 && (
-                <Pager page={page} last={data.last_page} onPage={onPage} />
+                <Pager
+                    page={data.current_page}
+                    last={data.last_page}
+                    onPage={onPage}
+                />
             )}
         </div>
     );

@@ -35,10 +35,10 @@ class OrderQueries
     }
 
     /** @return LengthAwarePaginator<int, stdClass> */
-    public function listing(User $user, bool $management, ?string $status): LengthAwarePaginator
+    public function listing(User $user, bool $management, ?string $status, ?int $page = null): LengthAwarePaginator
     {
         $orders = $this->query($user, $management)->when($status, fn (Builder $query) => $query->where('s.status', $status === 'COMPLETED' ? 'DELIVERED' : $status))
-            ->orderByDesc('s.created_at')->orderBy('s.id')->paginate(20);
+            ->orderByDesc('s.created_at')->orderBy('s.id')->paginate(20, ['*'], 'page', $page);
         $this->decorate($orders->getCollection());
 
         return $orders;
