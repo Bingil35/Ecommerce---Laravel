@@ -47,9 +47,6 @@ export function orderDate(value: string) {
         timeZone: 'Asia/Ho_Chi_Minh',
     }).format(new Date(value));
 }
-export function orderCode(id: string) {
-    return id.slice(0, 8).toUpperCase();
-}
 
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
     return (
@@ -90,7 +87,7 @@ export function CustomerOrdersShell({
                     {detail ? (
                         <>
                             <Link
-                                href="/orders"
+                                href="/account/orders"
                                 className="hover:text-kala-blue"
                             >
                                 Đơn mua của tôi
@@ -112,7 +109,7 @@ export function CustomerOrdersShell({
                         </p>
                     </div>
                     <Link
-                        href={detail ? '/orders' : '/products'}
+                        href={detail ? '/account/orders' : '/products'}
                         className={orderButton}
                     >
                         <ShoppingBag className="size-4" aria-hidden />
@@ -186,14 +183,17 @@ export function OrderProductRow({ line }: { line: OrderLine }) {
 
 export function CancelOrderButton({
     id,
+    code,
     onCancelled,
 }: {
     id: string;
+    code: string;
     onCancelled: () => Promise<void>;
 }) {
     const [open, setOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [reason, setReason] = useState('');
     return (
         <Dialog
             open={open}
@@ -212,12 +212,25 @@ export function CancelOrderButton({
             </DialogTrigger>
             <DialogContent className="bg-white text-kala-navy">
                 <DialogHeader>
-                    <DialogTitle>Hủy đơn #{orderCode(id)}?</DialogTitle>
+                    <DialogTitle>Hủy đơn {code}?</DialogTitle>
                     <DialogDescription>
                         Đơn chỉ có thể hủy khi đang chờ xác nhận. Kala Xu và
                         lượt ưu đãi đã dùng sẽ được hoàn theo quy tắc của đơn.
                     </DialogDescription>
                 </DialogHeader>
+                <label className="space-y-2 text-sm">
+                    <span>Lý do hủy đơn</span>
+                    <textarea
+                        value={reason}
+                        onChange={(event) => setReason(event.target.value)}
+                        minLength={5}
+                        maxLength={500}
+                        rows={3}
+                        disabled={busy}
+                        placeholder="Cho shop biết lý do bạn muốn hủy đơn…"
+                        className="w-full rounded-lg border border-kala-field-border p-3"
+                    />
+                </label>
                 {error && (
                     <p role="alert" className="text-sm text-rose-700">
                         {error}
@@ -234,7 +247,7 @@ export function CancelOrderButton({
                     </button>
                     <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || reason.trim().length < 5}
                         className={cn(
                             primaryOrderButton,
                             'border-rose-600 bg-rose-600 hover:bg-rose-700',
@@ -244,9 +257,9 @@ export function CancelOrderButton({
                             setError('');
                             try {
                                 await cartRequest(
-                                    `/api/customer/purchases/${id}`,
-                                    'PATCH',
-                                    { status: 'CANCELLED' },
+                                    `/api/customer/orders/sub-orders/${id}/cancel`,
+                                    'POST',
+                                    { reason: reason.trim() },
                                 );
                                 await onCancelled();
                                 setOpen(false);

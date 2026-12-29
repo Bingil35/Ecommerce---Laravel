@@ -8,7 +8,6 @@ import {
     ConfirmReceiptButton,
     CustomerOrdersShell,
     orderButton,
-    orderCode,
     orderDate,
     OrderProductRow,
     OrderStatusBadge,
@@ -212,10 +211,10 @@ function OrderResults({
                             <span>
                                 Đơn{' '}
                                 <Link
-                                    href={`/orders/${order.id}`}
+                                    href={`/account/orders/${order.order_id}#shop-${order.id}`}
                                     className="font-medium text-kala-navy hover:text-kala-blue"
                                 >
-                                    #{orderCode(order.id)}
+                                    {order.order_code}
                                 </Link>
                             </span>
                             <time dateTime={order.created_at}>
@@ -229,7 +228,7 @@ function OrderResults({
                         </div>
                         {order.lines.length > 2 && (
                             <Link
-                                href={`/orders/${order.id}`}
+                                href={`/account/orders/${order.order_id}#shop-${order.id}`}
                                 className="mb-4 block text-xs text-kala-blue"
                             >
                                 Xem thêm {order.lines.length - 2} sản phẩm trong
@@ -263,11 +262,12 @@ function OrderResults({
                             {order.status === 'PENDING' && (
                                 <CancelOrderButton
                                     id={order.id}
+                                    code={order.order_code}
                                     onCancelled={load}
                                 />
                             )}
                             <Link
-                                href={`/orders/${order.id}`}
+                                href={`/account/orders/${order.order_id}#shop-${order.id}`}
                                 className={primaryOrderButton}
                             >
                                 {order.status === 'COMPLETED' &&

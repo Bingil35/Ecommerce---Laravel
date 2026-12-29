@@ -55,6 +55,7 @@ function fixture(status = 'PENDING') {
     return {
         id: status === 'COMPLETED' ? 'completed-order' : 'pending-order',
         order_id: 'parent-order',
+        order_code: 'DH261229-ABC123',
         status,
         shop_name: 'Shop Kala',
         created_at: '2026-12-29T07:00:00Z',
@@ -102,6 +103,7 @@ async function withPage(page, orders, check) {
             '@inertiajs/react',
             {
                 Head: () => null,
+                router: { reload: () => undefined },
                 Link: ({ href, children, ...props }) =>
                     createElement('a', { href, ...props }, children),
             },
@@ -123,22 +125,19 @@ async function withPage(page, orders, check) {
                 errorMessage: (error) => error.message,
                 cartRequest: async (url, method = 'GET', input) => {
                     requests.push({ url, method, input });
-                    if (method === 'PATCH') {
-                        const order = orders.find((item) =>
-                            url.endsWith(item.id),
-                        );
-                        order.status = input.status;
-                        order.points_refunded = true;
-                        order.history.push({
-                            to_status: input.status,
-                            created_at: '2026-12-29T08:00:00Z',
-                        });
-                        return {};
-                    }
                     if (method === 'POST') {
                         const order = orders.find((item) =>
                             url.includes(item.id),
                         );
+                        if (url.endsWith('/cancel')) {
+                            order.status = 'CANCELLED';
+                            order.points_refunded = true;
+                            order.history.push({
+                                to_status: 'CANCELLED',
+                                created_at: '2026-12-29T08:00:00Z',
+                            });
+                            return {};
+                        }
                         if (url.endsWith('/confirm-received')) {
                             order.status = 'COMPLETED';
                             order.history.push({
@@ -223,7 +222,16 @@ async function withPage(page, orders, check) {
                     Component,
                     page === 'order-detail'
                         ? { suborderId: orders[0]?.id ?? 'missing' }
-                        : {},
+                        : page === 'order'
+                          ? {
+                                order: {
+                                    id: 'parent-order',
+                                    orderCode: 'DH261229-ABC123',
+                                    total: '178000',
+                                    suborders: orders.map(({ id }) => ({ id })),
+                                },
+                            }
+                          : {},
                 ),
             ),
         );
@@ -254,8 +262,12 @@ await test('customer list has images, prices, detail links and server-side statu
                 '/orders/private-image',
             );
             assert.match(document.body.textContent, /89\.000₫/);
+            assert.match(document.body.textContent, /DH261229-ABC123/);
+            assert.doesNotMatch(document.body.textContent, /#PENDING/);
             assert.ok(
-                document.querySelector('a[href="/orders/pending-order"]'),
+                document.querySelector(
+                    'a[href="/account/orders/parent-order#shop-pending-order"]',
+                ),
             );
             assert.doesNotMatch(
                 document.body.textContent,
@@ -264,10 +276,14 @@ await test('customer list has images, prices, detail links and server-side statu
             await act(async () => button('Hoàn tất').click());
             assert.equal(document.querySelectorAll('article').length, 1);
             assert.ok(
-                document.querySelector('a[href="/orders/completed-order"]'),
+                document.querySelector(
+                    'a[href="/account/orders/parent-order#shop-completed-order"]',
+                ),
             );
             assert.equal(
-                document.querySelector('a[href="/orders/pending-order"]'),
+                document.querySelector(
+                    'a[href="/account/orders/parent-order#shop-pending-order"]',
+                ),
                 null,
             );
             assert.equal(
@@ -302,17 +318,30 @@ await test('cancellation asks for confirmation then refreshes the customer detai
     await withPage('order-detail', [fixture()], async ({ requests }) => {
         await act(async () => button('Hủy đơn').click());
         assert.ok(document.querySelector('[role="dialog"]'));
+        assert.match(
+            document.querySelector('[role="dialog"]').textContent,
+            /Hủy đơn DH261229-ABC123/,
+        );
         assert.equal(
-            requests.some((request) => request.method === 'PATCH'),
+            requests.some((request) => request.method === 'POST'),
             false,
         );
+        assert.equal(button('Xác nhận hủy đơn').disabled, true);
+        await act(async () => {
+            const area = document.querySelector('[role="dialog"] textarea');
+            Object.getOwnPropertyDescriptor(
+                HTMLTextAreaElement.prototype,
+                'value',
+            ).set.call(area, 'Không còn nhu cầu mua sản phẩm.');
+            area.dispatchEvent(new Event('input', { bubbles: true }));
+        });
         await act(async () => button('Xác nhận hủy đơn').click());
         assert.deepEqual(
-            requests.find((request) => request.method === 'PATCH'),
+            requests.find((request) => request.method === 'POST'),
             {
-                url: '/api/customer/purchases/pending-order',
-                method: 'PATCH',
-                input: { status: 'CANCELLED' },
+                url: '/api/customer/orders/sub-orders/pending-order/cancel',
+                method: 'POST',
+                input: { reason: 'Không còn nhu cầu mua sản phẩm.' },
             },
         );
         assert.match(document.body.textContent, /Đã hủy/);
@@ -386,6 +415,29 @@ await test('completed order review submits the purchased product and displays pe
             assert.equal(document.querySelector('form'), null);
         },
     );
+});
+
+await test('main parent order route uses the new detail layout for every shop and one shared order code', async () => {
+    const first = fixture();
+    const second = { ...fixture('COMPLETED'), shop_name: 'Shop thứ hai' };
+    await withPage('order', [first, second], async () => {
+        assert.equal(
+            document.querySelectorAll('[data-testid="customer-storefront"]')
+                .length,
+            1,
+        );
+        assert.match(
+            document.querySelector('h1').textContent,
+            /Chi tiết đơn DH261229-ABC123/,
+        );
+        assert.ok(document.querySelector('#shop-pending-order'));
+        assert.ok(document.querySelector('#shop-completed-order'));
+        assert.match(document.body.textContent, /Shop thứ hai/);
+        assert.match(document.body.textContent, /178\.000₫/);
+        assert.ok(document.querySelector('a[href="/account/orders"]'));
+        assert.equal(document.querySelector('a[href="/orders"]'), null);
+        assert.doesNotMatch(document.body.textContent, /#PENDING|#COMPLETE/);
+    });
 });
 
 await test('empty and inaccessible orders show useful states', async () => {
