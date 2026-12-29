@@ -48,6 +48,14 @@ class OrdersController
         return ApiResponse::success('Danh sách đơn hàng.', $orders->listing($this->user($request), str_contains($request->path(), '/manage/'), $input['status'] ?? null));
     }
 
+    public function detailPage(Request $request, string $suborder, OrderQueries $orders): Response
+    {
+        $orders->query($this->user($request))->where('s.id', $suborder)->firstOrFail();
+
+        return Inertia::render('storefront/order-detail', ['suborderId' => $suborder])
+            ->withViewData(['appearance' => 'light', 'lightOnly' => true]);
+    }
+
     public function show(Request $request, string $suborder, OrderQueries $orders): JsonResponse
     {
         return ApiResponse::success('Chi tiết đơn hàng.', $orders->find($this->user($request), $suborder));

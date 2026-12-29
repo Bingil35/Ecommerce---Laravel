@@ -11,6 +11,7 @@ Route::middleware(['auth', 'active', 'verified'])->group(function (): void {
         Route::get('api/customer/kala-xu', [KalaPointsController::class, 'show']);
         Route::get('checkout', [OrdersController::class, 'checkoutPage']);
         Route::get('orders', [OrdersController::class, 'page']);
+        Route::get('orders/{suborder}', [OrdersController::class, 'detailPage'])->whereUuid('suborder');
         Route::get('orders/{suborder}/items/{line}/image', [OrdersController::class, 'image'])->whereUuid(['suborder', 'line']);
         Route::get('api/customer/orders', [OrdersController::class, 'index']);
         Route::get('api/customer/orders/{suborder}', [OrdersController::class, 'show'])->whereUuid('suborder');
