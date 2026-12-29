@@ -13,6 +13,7 @@ import {
 import { useCommerce } from '@/components/commerce';
 import {
     CancelOrderButton,
+    ConfirmReceiptButton,
     CustomerOrdersShell,
     orderButton,
     orderCode,
@@ -43,7 +44,9 @@ export default function OrderDetail({ suborderId }: { suborderId: string }) {
         data: order,
         error,
         load,
-    } = useCommerce<CustomerOrderDetail>(`/api/customer/orders/${suborderId}`);
+    } = useCommerce<CustomerOrderDetail>(
+        `/api/customer/purchases/${suborderId}`,
+    );
     return (
         <>
             <Head title={`Đơn #${orderCode(suborderId)}`} />
@@ -111,6 +114,12 @@ export default function OrderDetail({ suborderId }: { suborderId: string }) {
                                         </p>
                                     </div>
                                 </div>
+                                {order.status === 'SHIPPING' && (
+                                    <ConfirmReceiptButton
+                                        id={order.id}
+                                        onConfirmed={load}
+                                    />
+                                )}
                                 {order.status === 'PENDING' && (
                                     <CancelOrderButton
                                         id={order.id}
@@ -194,16 +203,18 @@ export default function OrderDetail({ suborderId }: { suborderId: string }) {
                                                             ]
                                                         }
                                                     </p>
-                                                    <time
-                                                        dateTime={
-                                                            event.created_at
-                                                        }
-                                                        className="mt-1 block text-xs text-kala-muted"
-                                                    >
-                                                        {orderDate(
-                                                            event.created_at,
-                                                        )}
-                                                    </time>
+                                                    {event.created_at && (
+                                                        <time
+                                                            dateTime={
+                                                                event.created_at
+                                                            }
+                                                            className="mt-1 block text-xs text-kala-muted"
+                                                        >
+                                                            {orderDate(
+                                                                event.created_at,
+                                                            )}
+                                                        </time>
+                                                    )}
                                                 </div>
                                             </li>
                                         ))}

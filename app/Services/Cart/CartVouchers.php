@@ -49,12 +49,32 @@ class CartVouchers
      */
     public function check(User $user, string $shopId, string $code): array
     {
-        $coupon = Coupon::query()->where('code', $code)->where('scope', 'SHOP')->first();
+        $subtotal = $this->cart->shopSubtotal($user, $shopId);
+        ['coupon' => $coupon, 'discount' => $discount] = $this->quoteCode($shopId, $code, $subtotal);
+
+        return [
+            'couponId' => $coupon->id,
+            'code' => $coupon->code,
+            'shopId' => $shopId,
+            'subtotal' => $subtotal,
+            'discountAmount' => $discount,
+            'total' => VoucherMoney::decimal(VoucherMoney::cents($subtotal) - VoucherMoney::cents($discount)),
+        ];
+    }
+
+    /**
+     * Tính thử một mã voucher shop với tiền hàng cho trước; dùng chung cho giỏ hàng và checkout.
+     *
+     * @return array{coupon: Coupon, discount: string}
+     *
+     * @throws ValidationException với khóa "code" và lý do tiếng Việt
+     */
+    public function quoteCode(string $shopId, string $code, string $subtotal): array
+    {
+        $coupon = Coupon::query()->where('code', strtoupper(trim($code)))->where('scope', 'SHOP')->first();
         if ($coupon === null || $coupon->shop_id !== $shopId) {
             throw ValidationException::withMessages(['code' => 'Mã voucher không tồn tại hoặc không áp dụng cho cửa hàng này.']);
         }
-
-        $subtotal = $this->cart->shopSubtotal($user, $shopId);
         if (VoucherMoney::cents($subtotal) === 0) {
             throw ValidationException::withMessages(['code' => 'Giỏ hàng chưa có sản phẩm mua được của cửa hàng này.']);
         }
@@ -65,14 +85,7 @@ class CartVouchers
                 ?? 'Voucher không khả dụng: kiểm tra trạng thái, thời hạn, đơn tối thiểu và hạn mức.']);
         }
 
-        return [
-            'couponId' => $coupon->id,
-            'code' => $coupon->code,
-            'shopId' => $shopId,
-            'subtotal' => $subtotal,
-            'discountAmount' => $discount,
-            'total' => VoucherMoney::decimal(VoucherMoney::cents($subtotal) - VoucherMoney::cents($discount)),
-        ];
+        return ['coupon' => $coupon, 'discount' => $discount];
     }
 
     /**

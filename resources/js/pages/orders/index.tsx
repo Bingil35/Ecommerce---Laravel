@@ -43,7 +43,7 @@ export default function Orders({ management }: { management: boolean }) {
     const [page, setPage] = useState(1);
     const { auth } = usePage().props;
     const admin = auth.roles.includes('ADMIN');
-    const base = management ? '/api/manage/orders' : '/api/customer/orders';
+    const base = management ? '/api/manage/orders' : '/api/customer/purchases';
     const { data, error, load } = useCommerce<Page<Order>>(
         `${base}?page=${page}`,
     );
@@ -226,7 +226,7 @@ function Review({
                 setBusy(true);
                 try {
                     await cartRequest(
-                        `/api/customer/orders/${suborder}/reviews`,
+                        `/api/customer/purchases/${suborder}/reviews`,
                         'POST',
                         { productId: product, rating, body },
                     );

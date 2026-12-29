@@ -2,8 +2,10 @@ import { Link, usePage } from '@inertiajs/react';
 import {
     BookOpen,
     ClipboardCheck,
+    ClipboardList,
     FolderGit2,
     LayoutGrid,
+    MessageSquareText,
     Package,
     Store,
     TicketPercent,
@@ -28,7 +30,9 @@ import { index as reviews } from '@/routes/admin/product-reviews';
 import { index as managedShops } from '@/routes/admin/shops';
 import { index as managedUsers } from '@/routes/admin/users';
 import { index as coupons } from '@/routes/shop-owner/coupons';
+import { index as orders } from '@/routes/shop-owner/orders';
 import { index as products } from '@/routes/shop-owner/products';
+import { index as shopReviews } from '@/routes/shop-owner/reviews';
 import { edit as editShop } from '@/routes/shop-owner/shop';
 import type { NavItem } from '@/types';
 
@@ -61,6 +65,16 @@ export function AppSidebar() {
               { title: 'Cửa hàng của tôi', href: editShop(), icon: Store },
               { title: 'Danh mục sản phẩm', href: products(), icon: Package },
               {
+                  title: 'Đơn hàng của shop',
+                  href: orders(),
+                  icon: ClipboardList,
+              },
+              {
+                  title: 'Đánh giá sản phẩm',
+                  href: shopReviews(),
+                  icon: MessageSquareText,
+              },
+              {
                   title: 'Voucher của shop',
                   href: coupons(),
                   icon: TicketPercent,
@@ -73,13 +87,13 @@ export function AppSidebar() {
             href: '/manage/flash-sales',
             icon: TicketPercent,
         });
+    }
+    if (auth.roles.includes('ADMIN')) {
         items.push({
             title: 'Quản lý đơn hàng',
             href: '/manage/orders',
             icon: Package,
         });
-    }
-    if (auth.roles.includes('ADMIN')) {
         items.push({
             title: 'Đánh giá sau mua',
             href: '/admin/customer-reviews',

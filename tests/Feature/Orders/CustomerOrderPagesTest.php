@@ -38,14 +38,14 @@ class CustomerOrderPagesTest extends TestCase
     public function test_detail_keeps_the_purchased_name_price_address_and_real_history(): void
     {
         [$buyer, $suborder, $product, $variant, $line] = $this->purchase();
-        $original = DB::table('order_lines')->where('id', $line)->first();
+        $original = DB::table('orderdetails')->where('id', $line)->first();
         DB::table('products')->where('id', $product)->update(['name' => 'Changed after purchase']);
         DB::table('product_variants')->where('id', $variant)->update(['price' => '999999.00']);
         DB::table('useraddresses')->where('user_id', $buyer->id)->update(['address_detail' => 'New address']);
         $admin = User::factory()->create();
         $admin->assignRole('ADMIN');
         app(OrderLifecycle::class)->transition($admin, $suborder, 'CONFIRMED');
-        $this->actingAs($buyer)->getJson('/api/customer/orders/'.$suborder)->assertOk()
+        $this->actingAs($buyer)->getJson('/api/customer/purchases/'.$suborder)->assertOk()
             ->assertJsonPath('data.status', 'CONFIRMED')
             ->assertJsonPath('data.lines.0.product_name', $original->product_name)
             ->assertJsonPath('data.lines.0.unit_price', '100000')
@@ -57,6 +57,15 @@ class CustomerOrderPagesTest extends TestCase
             ->assertJsonMissingPath('data.points_policy');
     }
 
+    public function test_legacy_history_without_a_timestamp_remains_accessible(): void
+    {
+        [$buyer, $suborder] = $this->purchase();
+        DB::table('orderstatushistories')->where('suborder_id', $suborder)->update(['created_at' => null]);
+        $this->actingAs($buyer)->getJson('/api/customer/purchases/'.$suborder)->assertOk()
+            ->assertJsonPath('data.history.0.to_status', 'PENDING')
+            ->assertJsonPath('data.history.0.created_at', null);
+    }
+
     public function test_other_customers_and_admin_customer_endpoint_cannot_read_someone_elses_order(): void
     {
         [, $suborder] = $this->purchase();
@@ -64,8 +73,8 @@ class CustomerOrderPagesTest extends TestCase
             $stranger = User::factory()->create();
             $stranger->assignRole($role);
             $this->actingAs($stranger)->get('/orders/'.$suborder)->assertNotFound();
-            $this->getJson('/api/customer/orders/'.$suborder)->assertNotFound();
-            $this->getJson('/api/customer/orders')->assertOk()->assertJsonCount(0, 'data.data');
+            $this->getJson('/api/customer/purchases/'.$suborder)->assertNotFound();
+            $this->getJson('/api/customer/purchases')->assertOk()->assertJsonCount(0, 'data.data');
         }
     }
 
@@ -78,7 +87,7 @@ class CustomerOrderPagesTest extends TestCase
         $media = $this->insertRow('product_media', ['product_id' => $product, 'path' => $path, 'media_type' => 'image', 'is_cover' => true, 'sort_order' => 0, 'created_at' => now()]);
         DB::table('products')->where('id', $product)->update(['status' => 'INACTIVE']);
         $url = '/orders/'.$suborder.'/items/'.$line.'/image';
-        $this->actingAs($buyer)->getJson('/api/customer/orders/'.$suborder)->assertOk()
+        $this->actingAs($buyer)->getJson('/api/customer/purchases/'.$suborder)->assertOk()
             ->assertJsonPath('data.lines.0.thumbnail_url', $url)->assertJsonPath('data.lines.0.product_slug', null);
         $this->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
         $this->get('/product-media/'.$media)->assertNotFound();
@@ -94,28 +103,28 @@ class CustomerOrderPagesTest extends TestCase
         [, $cancelled] = $this->purchase($buyer);
         app(OrderLifecycle::class)->transition($buyer, $cancelled, 'CANCELLED');
         $this->purchase();
-        $this->actingAs($buyer)->getJson('/api/customer/orders?status=PENDING')->assertOk()->assertJsonCount(1, 'data.data')->assertJsonPath('data.data.0.id', $pending);
-        $this->getJson('/api/customer/orders?status=CANCELLED')->assertOk()->assertJsonCount(1, 'data.data')->assertJsonPath('data.data.0.id', $cancelled);
-        $this->getJson('/api/customer/orders?status=INVALID')->assertUnprocessable();
+        $this->actingAs($buyer)->getJson('/api/customer/purchases?status=PENDING')->assertOk()->assertJsonCount(1, 'data.data')->assertJsonPath('data.data.0.id', $pending);
+        $this->getJson('/api/customer/purchases?status=CANCELLED')->assertOk()->assertJsonCount(1, 'data.data')->assertJsonPath('data.data.0.id', $cancelled);
+        $this->getJson('/api/customer/purchases?status=INVALID')->assertUnprocessable();
         $this->getJson('/api/manage/orders')->assertForbidden();
         $owner = User::factory()->create();
         $owner->assignRole('SHOP_OWNER');
         $this->actingAs($owner)->getJson('/api/manage/orders')->assertOk()->assertJsonCount(0, 'data.data');
-        $this->getJson('/api/customer/orders/'.$pending)->assertForbidden();
+        $this->getJson('/api/customer/purchases/'.$pending)->assertForbidden();
     }
 
     public function test_order_details_require_an_active_verified_login(): void
     {
         [, $suborder, , , $line] = $this->purchase();
         auth()->forgetGuards();
-        $this->getJson('/api/customer/orders/'.$suborder)->assertUnauthorized();
+        $this->getJson('/api/customer/purchases/'.$suborder)->assertUnauthorized();
         $this->get('/orders/'.$suborder)->assertRedirect(route('login'));
         $this->get('/orders/'.$suborder.'/items/'.$line.'/image')->assertRedirect(route('login'));
         $buyer = User::factory()->unverified()->create();
         $buyer->assignRole('CUSTOMER');
-        $this->actingAs($buyer)->getJson('/api/customer/orders/'.$suborder)->assertForbidden();
+        $this->actingAs($buyer)->getJson('/api/customer/purchases/'.$suborder)->assertForbidden();
         $buyer->forceFill(['email_verified_at' => now(), 'status' => 'SUSPENDED'])->save();
-        $this->getJson('/api/customer/orders/'.$suborder)->assertForbidden();
+        $this->getJson('/api/customer/purchases/'.$suborder)->assertForbidden();
     }
 
     /** @return array{User, string, string, string, string} */
@@ -130,7 +139,7 @@ class CustomerOrderPagesTest extends TestCase
         $quote = app(Checkout::class)->quote($buyer, ['addressId' => $address, 'itemIds' => array_column($cart['shops'][0]['items'], 'id')]);
         $order = app(Checkout::class)->place($buyer, $quote['quoteId'], 'order-test-'.Str::uuid());
         $suborder = DB::table('suborders')->where('order_id', $order['orderId'])->value('id');
-        $line = DB::table('order_lines')->where('suborder_id', $suborder)->value('id');
+        $line = DB::table('orderdetails')->where('suborder_id', $suborder)->value('id');
 
         return [$buyer, $suborder, $product, $variant, $line];
     }

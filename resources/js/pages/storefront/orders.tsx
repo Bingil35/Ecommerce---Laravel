@@ -5,6 +5,7 @@ import { Pager, useCommerce } from '@/components/commerce';
 import type { Page } from '@/components/commerce';
 import {
     CancelOrderButton,
+    ConfirmReceiptButton,
     CustomerOrdersShell,
     orderButton,
     orderCode,
@@ -18,8 +19,25 @@ import { formatPrice } from '@/lib/storefront';
 import { cn } from '@/lib/utils';
 import type { CustomerOrder, OrderStatus } from '@/types/order';
 
-export default function Orders() {
-    const [status, setStatus] = useState<OrderStatus | ''>('');
+type Update = {
+    id: string;
+    title: string;
+    content: string;
+    orderId?: string;
+    product?: { slug: string | null };
+};
+export default function Orders({
+    status: initialStatus = '',
+    updates = [],
+    reviewUpdates = [],
+}: {
+    status?: OrderStatus | 'DELIVERED' | null | '';
+    updates?: Update[];
+    reviewUpdates?: Update[];
+}) {
+    const [status, setStatus] = useState<OrderStatus | ''>(
+        initialStatus === 'DELIVERED' ? 'COMPLETED' : (initialStatus ?? ''),
+    );
     const [page, setPage] = useState(1);
     return (
         <>
@@ -28,6 +46,41 @@ export default function Orders() {
                 title="Đơn mua của tôi"
                 subtitle="Theo dõi hành trình và xem lại những đơn hàng bạn đã mua."
             >
+                {updates.length + reviewUpdates.length > 0 && (
+                    <details className="rounded-xl border border-kala-field-border/70 bg-white p-4">
+                        <summary className="cursor-pointer text-sm font-semibold">
+                            Thông báo đơn hàng và phản hồi (
+                            {updates.length + reviewUpdates.length})
+                        </summary>
+                        <ul className="mt-3 divide-y divide-kala-field-border/50">
+                            {[...updates, ...reviewUpdates].map((update) => (
+                                <li key={update.id} className="py-3 text-sm">
+                                    <p className="font-medium">
+                                        {update.title}
+                                    </p>
+                                    <p className="mt-1 text-kala-muted">
+                                        {update.content}
+                                    </p>
+                                    {update.orderId ? (
+                                        <Link
+                                            href={`/account/orders/${update.orderId}`}
+                                            className="mt-1 inline-block text-xs text-kala-blue"
+                                        >
+                                            Xem đơn hàng
+                                        </Link>
+                                    ) : update.product?.slug ? (
+                                        <Link
+                                            href={`/products/${encodeURIComponent(update.product.slug)}`}
+                                            className="mt-1 inline-block text-xs text-kala-blue"
+                                        >
+                                            Xem phản hồi
+                                        </Link>
+                                    ) : null}
+                                </li>
+                            ))}
+                        </ul>
+                    </details>
+                )}
                 <nav
                     aria-label="Lọc trạng thái đơn hàng"
                     className="flex overflow-x-auto rounded-xl border border-kala-field-border/60 bg-white p-1 shadow-sm"
@@ -81,7 +134,7 @@ function OrderResults({
     onPage: (page: number) => void;
 }) {
     const { data, error, load } = useCommerce<Page<CustomerOrder>>(
-        `/api/customer/orders?page=${page}${status ? `&status=${status}` : ''}`,
+        `/api/customer/purchases?page=${page}${status ? `&status=${status}` : ''}`,
     );
     useEffect(() => {
         if (data && page > data.last_page) onPage(data.last_page);
@@ -201,6 +254,12 @@ function OrderResults({
                             </p>
                         </div>
                         <div className="flex flex-wrap gap-2">
+                            {order.status === 'SHIPPING' && (
+                                <ConfirmReceiptButton
+                                    id={order.id}
+                                    onConfirmed={load}
+                                />
+                            )}
                             {order.status === 'PENDING' && (
                                 <CancelOrderButton
                                     id={order.id}

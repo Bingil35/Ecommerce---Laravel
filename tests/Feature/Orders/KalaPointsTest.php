@@ -27,7 +27,7 @@ class KalaPointsTest extends CheckoutTest
         $this->assertSame(820, $points->balance($buyer->id));
         $sub = DB::table('suborders')->first();
         foreach ([1, 2] as $_) {
-            $this->patchJson('/api/customer/orders/'.$sub->id, ['status' => 'CANCELLED'])->assertOk();
+            $this->patchJson('/api/customer/purchases/'.$sub->id, ['status' => 'CANCELLED'])->assertOk();
         }
         $this->assertSame(1000, $points->balance($buyer->id));
         $this->assertSame(0, $coupon->refresh()->used_count);

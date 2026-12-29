@@ -153,7 +153,7 @@ function createHarness(campaigns = []) {
     return { load, app: inertia, AppLayout, requests };
 }
 
-test('public Flash Sale uses the storefront while campaign management keeps AppLayout', () => {
+await test('public Flash Sale uses the storefront while campaign management keeps AppLayout', () => {
     const { app, AppLayout } = createHarness();
     assert.equal(app.layout('storefront/flash-sales'), null);
     assert.equal(app.layout('storefront/orders'), null);
@@ -161,7 +161,7 @@ test('public Flash Sale uses the storefront while campaign management keeps AppL
     assert.equal(app.layout('flash-sales/manage'), AppLayout);
 });
 
-test('home See all links to the public customer page and renders its empty state', () => {
+await test('home See all links to the public customer page and renders its empty state', () => {
     const { load } = createHarness();
     const { FlashSaleSection } = load('@/components/storefront/flash-sales');
     const preview = new JSDOM(
@@ -185,7 +185,7 @@ test('home See all links to the public customer page and renders its empty state
     );
 });
 
-test('customer page displays purchase offers rather than management controls', () => {
+await test('customer page displays purchase offers rather than management controls', () => {
     const offer = {
         offerId: 'offer',
         campaignId: 'campaign',
@@ -232,7 +232,7 @@ test('customer page displays purchase offers rather than management controls', (
     );
 });
 
-test('management page renders inside its own layout without nesting the customer shell', () => {
+await test('management page renders inside its own layout without nesting the customer shell', () => {
     const { load, app } = createHarness();
     const Manage = load('@/pages/flash-sales/manage').default;
     const Layout = app.layout('flash-sales/manage');
@@ -247,7 +247,7 @@ test('management page renders inside its own layout without nesting the customer
     assert.match(page.body.textContent, /Tạo chiến dịch/);
 });
 
-test('home displays all live offers in one carousel and reserves upcoming offers for the dedicated page', () => {
+await test('home displays all live offers in one carousel and reserves upcoming offers for the dedicated page', () => {
     const campaigns = Array.from({ length: 3 }, (_, campaign) => ({
         id: `campaign-${campaign}`,
         name: `Chiến dịch ${campaign}`,
@@ -289,7 +289,7 @@ test('home displays all live offers in one carousel and reserves upcoming offers
     assert.equal(page.querySelector('a[href="/products/san-pham-2-3"]'), null);
 });
 
-test('dedicated Flash Sale page switches live/upcoming offers and requests the matching API filter', async () => {
+await test('dedicated Flash Sale page switches live/upcoming offers and requests the matching API filter', async () => {
     const dom = new JSDOM('<!doctype html><div id="root"></div>', {
         url: 'http://localhost:8000/flash-sales',
     });
@@ -379,7 +379,7 @@ test('dedicated Flash Sale page switches live/upcoming offers and requests the m
     }
 });
 
-test('carousel advances a group, disables its edges, supports keyboard and hides controls when it fits', async () => {
+await test('carousel advances a group, disables its edges, supports keyboard and hides controls when it fits', async () => {
     const dom = new JSDOM(
         '<!doctype html><html><body><div id="root"></div></body></html>',
         {

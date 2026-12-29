@@ -6,7 +6,7 @@ type Review = { id: string; rating: number; body: string; created_at: string };
 export function CustomerReviews({ productId }: { productId: string }) {
     const [page, setPage] = useState(1);
     const { data, error } = useCommerce<Page<Review>>(
-        `/api/public/products/${productId}/reviews?page=${page}`,
+        `/api/public/products/${productId}/approved-reviews?page=${page}`,
     );
     return (
         <section className="space-y-3 rounded-xl bg-white p-5">

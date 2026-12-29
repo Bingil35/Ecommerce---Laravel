@@ -32,7 +32,7 @@ class CheckoutTest extends TestCase
             $this->getJson('/api/public/products/checkout-product')->assertOk()->assertJsonPath('data.availableStock', 7);
         }
         $this->assertDatabaseCount('orders', 1);
-        $this->assertDatabaseHas('order_lines', ['variant_id' => $variant, 'quantity' => 3]);
+        $this->assertDatabaseHas('orderdetails', ['variant_id' => $variant, 'quantity' => 3]);
         $suborder = DB::table('suborders')->where('order_id', $order)->value('id');
         $admin = User::factory()->create();
         $admin->assignRole('ADMIN');
@@ -40,7 +40,7 @@ class CheckoutTest extends TestCase
         foreach (['SHIPPING', 'COMPLETED'] as $status) {
             foreach ([1, 2] as $_) {
                 $this->patchJson('/api/manage/orders/'.$suborder, ['status' => $status])->assertOk();
-                $this->assertDatabaseHas('inventories', ['variant_id' => $variant, 'quantity' => 7, 'reserved_quantity' => 0, 'sold_quantity' => 3]);
+                $this->assertDatabaseHas('inventories', ['variant_id' => $variant, 'quantity' => $status === 'SHIPPING' ? 10 : 7, 'reserved_quantity' => $status === 'SHIPPING' ? 3 : 0, 'sold_quantity' => $status === 'SHIPPING' ? 0 : 3]);
                 $this->getJson('/api/public/products/checkout-product')->assertOk()->assertJsonPath('data.availableStock', 7);
             }
         }
@@ -49,7 +49,7 @@ class CheckoutTest extends TestCase
             $this->assertDatabaseHas('inventories', ['variant_id' => $variant, 'quantity' => 10, 'reserved_quantity' => 0, 'sold_quantity' => 0]);
             $this->getJson('/api/public/products/checkout-product')->assertOk()->assertJsonPath('data.availableStock', 10);
         }
-        $this->assertDatabaseCount('order_status_history', 5);
+        $this->assertDatabaseCount('orderstatushistories', 5);
     }
 
     public function test_checkout_recalculates_prices_and_retries_without_duplicate_order_or_stock(): void
@@ -86,13 +86,13 @@ class CheckoutTest extends TestCase
         $this->withHeader('Idempotency-Key', 'cancel-order')->postJson('/api/customer/checkout', ['quoteId' => $quote])->assertCreated();
         $sub = DB::table('suborders')->first();
         for ($i = 0; $i < 2; $i++) {
-            $this->patchJson('/api/customer/orders/'.$sub->id, ['status' => 'CANCELLED'])->assertOk();
+            $this->patchJson('/api/customer/purchases/'.$sub->id, ['status' => 'CANCELLED'])->assertOk();
         }
         $this->assertSame(0, (int) DB::table('inventories')->where('variant_id', $variant)->value('reserved_quantity'));
         $this->assertDatabaseHas('inventories', ['variant_id' => $variant, 'quantity' => 10, 'sold_quantity' => 0]);
         $this->getJson('/api/public/products/checkout-product')->assertOk()->assertJsonPath('data.availableStock', 10);
-        $this->assertDatabaseCount('order_status_history', 2);
-        $this->actingAs($this->customer())->patchJson('/api/customer/orders/'.$sub->id, ['status' => 'CANCELLED'])->assertForbidden();
+        $this->assertDatabaseCount('orderstatushistories', 2);
+        $this->actingAs($this->customer())->patchJson('/api/customer/purchases/'.$sub->id, ['status' => 'CANCELLED'])->assertForbidden();
     }
 
     public function test_review_requires_completed_purchase_and_admin_approval(): void
@@ -103,17 +103,17 @@ class CheckoutTest extends TestCase
         $sub = DB::table('suborders')->first();
         $product = DB::table('product_variants')->where('id', $variant)->value('product_id');
         $body = ['productId' => $product, 'rating' => 5, 'body' => 'Sản phẩm rất tốt'];
-        $this->postJson('/api/customer/orders/'.$sub->id.'/reviews', $body)->assertForbidden();
+        $this->postJson('/api/customer/purchases/'.$sub->id.'/reviews', $body)->assertForbidden();
         $admin = User::factory()->create();
         $admin->assignRole('ADMIN');
         foreach (['CONFIRMED', 'SHIPPING', 'COMPLETED'] as $status) {
             app(OrderLifecycle::class)->transition($admin, $sub->id, $status);
         }
-        $review = $this->postJson('/api/customer/orders/'.$sub->id.'/reviews', $body)->assertCreated()->json('data.id');
-        $this->postJson('/api/customer/orders/'.$sub->id.'/reviews', $body)->assertConflict();
-        $this->getJson('/api/public/products/'.$product.'/reviews')->assertJsonCount(0, 'data.data');
+        $review = $this->postJson('/api/customer/purchases/'.$sub->id.'/reviews', $body)->assertCreated()->json('data.id');
+        $this->postJson('/api/customer/purchases/'.$sub->id.'/reviews', $body)->assertConflict();
+        $this->getJson('/api/public/products/'.$product.'/approved-reviews')->assertJsonCount(0, 'data.data');
         app(CustomerReviews::class)->moderate($admin, $review, 'APPROVED', null);
-        $this->getJson('/api/public/products/'.$product.'/reviews')->assertJsonCount(1, 'data.data');
+        $this->getJson('/api/public/products/'.$product.'/approved-reviews')->assertOk()->assertJsonCount(1, 'data.data');
         app(OrderLifecycle::class)->transition($admin, $sub->id, 'RETURNED');
         app(OrderLifecycle::class)->transition($admin, $sub->id, 'RETURNED');
         $this->assertSame(10, (int) DB::table('inventories')->where('variant_id', $variant)->value('quantity'));

@@ -244,7 +244,7 @@ export function CancelOrderButton({
                             setError('');
                             try {
                                 await cartRequest(
-                                    `/api/customer/orders/${id}`,
+                                    `/api/customer/purchases/${id}`,
                                     'PATCH',
                                     { status: 'CANCELLED' },
                                 );
@@ -258,6 +258,83 @@ export function CancelOrderButton({
                         }}
                     >
                         {busy ? 'Đang hủy…' : 'Xác nhận hủy đơn'}
+                    </button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+export function ConfirmReceiptButton({
+    id,
+    onConfirmed,
+}: {
+    id: string;
+    onConfirmed: () => Promise<void>;
+}) {
+    const [open, setOpen] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    return (
+        <Dialog
+            open={open}
+            onOpenChange={(value) => {
+                if (!busy) {
+                    setOpen(value);
+                    setError('');
+                }
+            }}
+        >
+            <DialogTrigger asChild>
+                <button type="button" className={primaryOrderButton}>
+                    Đã nhận hàng
+                </button>
+            </DialogTrigger>
+            <DialogContent className="bg-white text-kala-navy">
+                <DialogHeader>
+                    <DialogTitle>Xác nhận đã nhận hàng?</DialogTitle>
+                    <DialogDescription>
+                        Chỉ xác nhận khi bạn đã nhận đủ sản phẩm. Đơn sẽ hoàn
+                        tất và Kala Xu mua hàng được tính theo số tiền thực trả.
+                    </DialogDescription>
+                </DialogHeader>
+                {error && (
+                    <p role="alert" className="text-sm text-rose-700">
+                        {error}
+                    </p>
+                )}
+                <DialogFooter>
+                    <button
+                        type="button"
+                        className={orderButton}
+                        disabled={busy}
+                        onClick={() => setOpen(false)}
+                    >
+                        Chưa nhận hàng
+                    </button>
+                    <button
+                        type="button"
+                        className={primaryOrderButton}
+                        disabled={busy}
+                        onClick={async () => {
+                            setBusy(true);
+                            setError('');
+                            try {
+                                await cartRequest(
+                                    `/api/customer/orders/sub-orders/${id}/confirm-received`,
+                                    'POST',
+                                    {},
+                                );
+                                await onConfirmed();
+                                setOpen(false);
+                            } catch (caught) {
+                                setError(errorMessage(caught));
+                            } finally {
+                                setBusy(false);
+                            }
+                        }}
+                    >
+                        {busy ? 'Đang xác nhận…' : 'Xác nhận đã nhận đủ hàng'}
                     </button>
                 </DialogFooter>
             </DialogContent>

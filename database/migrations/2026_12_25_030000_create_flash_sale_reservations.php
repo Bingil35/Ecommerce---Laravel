@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('flash_reservations', function (Blueprint $table): void {
             $table->uuid('id')->primary();
-            $table->foreignUuid('order_line_id')->unique()->constrained('order_lines')->restrictOnDelete();
+            $table->foreignUuid('order_line_id')->unique()->constrained('orderdetails')->restrictOnDelete();
             $table->foreignUuid('offer_id')->constrained('flash_offers')->restrictOnDelete();
             $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
             $table->unsignedInteger('quantity');
@@ -18,12 +18,10 @@ return new class extends Migration
             $table->dateTime('released_at')->nullable();
             $table->index(['offer_id', 'user_id']);
         });
-        Schema::table('order_lines', fn (Blueprint $table) => $table->decimal('original_price', 18, 2)->nullable());
     }
 
     public function down(): void
     {
-        Schema::table('order_lines', fn (Blueprint $table) => $table->dropColumn('original_price'));
         Schema::dropIfExists('flash_reservations');
     }
 };

@@ -54,5 +54,5 @@ export type CustomerOrder = {
 export type CustomerOrderDetail = CustomerOrder & {
     shipping_fee: string;
     points_refunded: boolean;
-    history: { to_status: OrderStatus; created_at: string }[];
+    history: { to_status: OrderStatus; created_at: string | null }[];
 };

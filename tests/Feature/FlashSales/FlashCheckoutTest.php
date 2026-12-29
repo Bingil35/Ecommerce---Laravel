@@ -29,7 +29,7 @@ class FlashCheckoutTest extends CheckoutTest
         $quote = $this->actingAs($buyer)->postJson('/api/customer/checkout/quote', $input)->assertOk()->json('data');
         $this->assertSame('56000.00', $quote['total']);
         $this->withHeader('Idempotency-Key', 'flash-price')->postJson('/api/customer/checkout', ['quoteId' => $quote['quoteId']])->assertCreated();
-        $this->assertDatabaseHas('order_lines', ['unit_price' => 80000, 'original_price' => 100000]);
+        $this->assertDatabaseHas('orderdetails', ['price' => 80000, 'original_price' => 100000]);
         $this->assertDatabaseHas('flash_offers', ['id' => $offer, 'allocated_quantity' => 1]);
         $this->assertDatabaseCount('flash_reservations', 1);
     }
@@ -57,7 +57,7 @@ class FlashCheckoutTest extends CheckoutTest
         $input['itemIds'] = [DB::table('cartdetails')->value('id')];
         $this->postJson('/api/customer/checkout/quote', $input)->assertConflict();
         foreach ([1, 2] as $_) {
-            $this->patchJson('/api/customer/orders/'.$sub->id, ['status' => 'CANCELLED'])->assertOk();
+            $this->patchJson('/api/customer/purchases/'.$sub->id, ['status' => 'CANCELLED'])->assertOk();
         }
         $this->assertDatabaseHas('flash_offers', ['id' => $offer, 'allocated_quantity' => 0]);
         $this->postJson('/api/customer/checkout/quote', $input)->assertOk();
@@ -100,7 +100,7 @@ class FlashCheckoutTest extends CheckoutTest
         });
         $this->withHeader('Idempotency-Key', 'rollback-all')->postJson('/api/customer/checkout', ['quoteId' => $quote])->assertStatus(500);
         $this->assertDatabaseCount('orders', 0);
-        $this->assertDatabaseCount('order_lines', 0);
+        $this->assertDatabaseCount('orderdetails', 0);
         $this->assertDatabaseCount('flash_reservations', 0);
         $this->assertDatabaseCount('couponredemtions', 0);
         $this->assertDatabaseCount('kala_transactions', 1);

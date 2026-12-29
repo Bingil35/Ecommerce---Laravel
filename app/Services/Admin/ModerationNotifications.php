@@ -10,11 +10,15 @@ class ModerationNotifications
 {
     public function send(int $userId, string $type, ?string $reference, string $title, string $content): void
     {
-        DB::table('notifications')->insert([
-            'id' => (string) Str::uuid(), 'user_id' => $userId,
-            'reference_type' => $type, 'reference_id' => $reference,
-            'title' => Str::limit($title, 255, ''), 'content' => $content,
-            'is_read' => false, 'created_at' => now(),
-        ]);
+        DB::transaction(function () use ($userId, $type, $reference, $title, $content): void {
+            $id = (string) Str::uuid();
+            DB::table('notifications')->insert([
+                'id' => $id, 'user_id' => $userId,
+                'reference_type' => $type, 'reference_id' => $reference,
+                'title' => Str::limit($title, 255, ''), 'content' => $content,
+                'is_read' => false, 'created_at' => now(),
+            ]);
+            DB::table('notification_sequences')->insert(['notification_id' => $id]);
+        });
     }
 }

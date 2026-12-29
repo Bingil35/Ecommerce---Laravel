@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Catalog\ProductCatalog;
 use App\Services\Inventory\Stock;
 use App\Services\Points\KalaPoints;
+use App\Services\Points\PointRedemption;
 use App\Services\Vouchers\VoucherMoney as Money;
 use App\Services\Vouchers\VoucherRedemption;
 use Illuminate\Support\Facades\DB;
@@ -58,27 +59,51 @@ class Checkout
             $quote = $this->calculate($buyer, $input, true);
             abort_unless(hash_equals($saved->fingerprint, $this->fingerprint($quote)), 409, 'Giá hoặc ưu đãi đã thay đổi. Vui lòng tính lại.');
             $order = (string) Str::uuid();
+            $payment = (string) Str::uuid();
+            $address = (string) Str::uuid();
+            $subtotal = array_sum(array_map(fn ($shop) => Money::cents($shop['subtotal']), $quote['shops']));
+            DB::table('payments')->insert(['id' => $payment, 'payment_method' => 'COD', 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('orderaddresses')->insert(['id' => $address, 'is_default' => false,
+                'recipient_name' => $quote['address']['recipient_name'], 'recipient_phone' => $quote['address']['recipient_phone'],
+                'recipient_city' => $quote['address']['province_city'], 'ward' => $quote['address']['ward'], 'address_detail' => $quote['address']['address_detail']]);
             DB::table('orders')->insert(['id' => $order, 'user_id' => $buyer->id, 'idempotency_key' => $key, 'quote_id' => $quoteId,
-                'address' => json_encode($quote['address'], JSON_THROW_ON_ERROR), 'payment_method' => 'COD', 'total' => $quote['total'], 'created_at' => now(), 'updated_at' => now()]);
+                'payment_id' => $payment, 'order_code' => 'DH'.now()->format('ymd').'-'.strtoupper(Str::random(6)),
+                'subtotal' => Money::decimal($subtotal), 'discount_amount' => Money::decimal($subtotal - Money::cents($quote['total'])),
+                'total_amount' => $quote['total'], 'created_at' => now(), 'updated_at' => now()]);
             foreach ($quote['shops'] as $shop) {
                 $suborder = (string) Str::uuid();
                 DB::table('suborders')->insert(['id' => $suborder, 'order_id' => $order, 'shop_id' => $shop['shopId'], 'status' => 'PENDING',
-                    'subtotal' => $shop['subtotal'], 'coupon_discount' => $shop['couponDiscount'], 'total' => $shop['total'], 'created_at' => now(), 'updated_at' => now()]);
-                foreach ($shop['lines'] as $line) {
+                    'order_address_id' => $address, 'subtotal' => $shop['subtotal'],
+                    'discount_amount' => Money::decimal(Money::cents($shop['couponDiscount']) + Money::cents($shop['pointsDiscount'])),
+                    'total_amount' => $shop['total'], 'created_at' => now(), 'updated_at' => now()]);
+                $allocations = \App\Services\Checkout\Checkout::allocate(Money::cents($shop['subtotal']) - Money::cents($shop['total']),
+                    array_values(array_map(fn ($line) => Money::cents($line['lineTotal']), $shop['lines'])));
+                foreach ($shop['lines'] as $index => $line) {
                     $lineId = (string) Str::uuid();
-                    $this->stock->reserveForCheckout($line['variantId'], $line['quantity'], $buyer);
-                    DB::table('order_lines')->insert(['id' => $lineId, 'suborder_id' => $suborder, 'variant_id' => $line['variantId'], 'product_id' => $line['productId'],
-                        'product_name' => $line['productName'], 'sku' => $line['sku'], 'quantity' => $line['quantity'], 'unit_price' => $line['price'], 'line_total' => $line['lineTotal'], 'original_price' => $line['originalPrice']]);
+                    try {
+                        $this->stock->reserveForCheckout($line['variantId'], $line['quantity'], $buyer);
+                    } catch (ValidationException) {
+                        throw ValidationException::withMessages(['items' => $line['productName'].': không đủ hàng để đặt, vui lòng giảm số lượng.']);
+                    }
+                    DB::table('orderdetails')->insert(['id' => $lineId, 'suborder_id' => $suborder, 'variant_id' => $line['variantId'], 'product_id' => $line['productId'],
+                        'product_name' => $line['productName'], 'sku' => $line['sku'], 'quantity' => $line['quantity'], 'price' => $line['price'],
+                        'discount_amount' => Money::decimal($allocations[$index]), 'total_amount' => Money::decimal(Money::cents($line['lineTotal']) - $allocations[$index]),
+                        'variant_options' => json_encode($line['options'], JSON_THROW_ON_ERROR), 'original_price' => $line['originalPrice']]);
                     $this->pricing->reserve($buyer, $lineId, $line);
                 }
                 if ($shop['couponId'] !== null) {
                     $discount = $this->vouchers->redeemForCheckout($shop['couponId'], $shop['shopId'], $buyer, $order, $suborder, $shop['subtotal']);
                     abort_unless($discount === $shop['couponDiscount'], 409, 'Voucher đã thay đổi.');
+                    DB::table('ordercouponallocations')->insert(['id' => (string) Str::uuid(), 'coupon_id' => $shop['couponId'],
+                        'order_id' => $order, 'suborder_id' => $suborder, 'discount_amount' => $discount, 'created_at' => now()]);
                 }
                 $this->applyBenefits($buyer, $suborder, $shop);
-                DB::table('order_status_history')->insert(['suborder_id' => $suborder, 'actor_id' => $buyer->id, 'from_status' => null, 'to_status' => 'PENDING', 'created_at' => now()]);
+                DB::table('orderstatushistories')->insert(['id' => (string) Str::uuid(), 'suborder_id' => $suborder,
+                    'changed_by' => $buyer->id, 'old_status' => null, 'new_status' => 'PENDING', 'note' => 'Khách đặt hàng (COD).', 'created_at' => now()]);
             }
+            $subcarts = DB::table('cartdetails')->whereIn('id', $input['itemIds'])->pluck('subcart_id')->unique();
             DB::table('cartdetails')->whereIn('id', $input['itemIds'])->delete();
+            DB::table('subcarts')->whereIn('id', $subcarts)->whereNotExists(fn ($query) => $query->selectRaw('1')->from('cartdetails')->whereColumn('subcart_id', 'subcarts.id'))->delete();
 
             return ['orderId' => $order];
         }, 5);
@@ -102,7 +127,7 @@ class Checkout
             ->join('shops as sh', 'sh.id', '=', 'p.shop_id')->join('inventories as i', 'i.variant_id', '=', 'v.id')
             ->where('c.user_id', $buyer->id)->whereIn('d.id', $input['itemIds'])->orderBy('p.shop_id')->orderBy('v.id')
             ->when($lock, fn ($query) => $query->lockForUpdate())
-            ->get(['d.id', 'd.quantity', 'v.id as variant_id', 'v.price', 'v.sku', 'v.status', 'p.id as product_id', 'p.name', 'p.shop_id', 'sh.owner_user_id', 'i.quantity as stock', 'i.reserved_quantity']);
+            ->get(['d.id', 'd.quantity', 'v.id as variant_id', 'v.price', 'v.compare_price', 'v.sku', 'v.status', 'p.id as product_id', 'p.name', 'p.shop_id', 'sh.owner_user_id', 'i.quantity as stock', 'i.reserved_quantity']);
         if ($items->count() !== count($input['itemIds']) || $items->isEmpty()) {
             throw ValidationException::withMessages(['itemIds' => 'Giỏ hàng đã thay đổi hoặc không thuộc tài khoản.']);
         }
@@ -123,9 +148,14 @@ class Checkout
                 $shops[$item->shop_id] = ['shopId' => $item->shop_id, 'lines' => [], 'cents' => 0];
             }
             $shops[$item->shop_id]['cents'] += $amount;
+            $options = DB::table('variant_option_values as m')->join('product_option_values as v', 'v.id', '=', 'm.option_value_id')
+                ->join('product_options as o', 'o.id', '=', 'v.product_option_id')->where('m.variant_id', $item->variant_id)
+                ->orderBy('o.sort_order')->get(['o.name', 'v.value'])->map(fn ($value) => ['name' => $value->name, 'value' => $value->value])->all();
+            $original = $pricing['offerId'] !== null ? (string) $item->price
+                : ($item->compare_price !== null && Money::cents((string) $item->compare_price) > Money::cents((string) $item->price) ? (string) $item->compare_price : null);
             $shops[$item->shop_id]['lines'][] = ['itemId' => $item->id, 'variantId' => $item->variant_id, 'productId' => $item->product_id,
                 'productName' => $item->name, 'sku' => $item->sku, 'quantity' => (int) $item->quantity, 'price' => $pricing['price'],
-                'offerId' => $pricing['offerId'], 'originalPrice' => Money::decimal(Money::cents((string) $item->price)), 'lineTotal' => Money::decimal($amount)];
+                'offerId' => $pricing['offerId'], 'options' => $options, 'originalPrice' => $original === null ? null : Money::decimal(Money::cents($original)), 'lineTotal' => Money::decimal($amount)];
         }
         foreach ($shops as &$shop) {
             $shop['subtotal'] = Money::decimal($shop['cents']);
@@ -145,22 +175,11 @@ class Checkout
      * @param  array<string, mixed>  $input
      * @return list<array<string, mixed>>
      */
-    protected function quoteBenefits(User $buyer, array $shops, array $input): array
+    public function quoteBenefits(User $buyer, array $shops, array $input): array
     {
-        $points = (int) ($input['points'] ?? 0);
-        $policy = config('kala');
-        $unit = (int) $policy['redeem_vnd_per_point'] * 100;
-        $caps = array_map(fn ($shop) => intdiv(intdiv(Money::cents($shop['total']) * (int) $policy['max_discount_percent'], 100), $unit), $shops);
-        if ($points > max(0, app(KalaPoints::class)->balance($buyer->id)) || $points > array_sum($caps)) {
-            throw ValidationException::withMessages(['points' => 'Xu vượt số dư hoặc hạn mức 20% tiền hàng sau voucher.']);
-        }
+        $benefits = app(PointRedemption::class)->allocate($buyer, array_column($shops, 'total'), (int) ($input['points'] ?? 0));
         foreach ($shops as $index => &$shop) {
-            $used = min($points, $caps[$index]);
-            $points -= $used;
-            $shop['pointsUsed'] = $used;
-            $shop['pointsDiscount'] = Money::decimal($used * $unit);
-            $shop['pointsPolicy'] = $policy;
-            $shop['total'] = Money::decimal(Money::cents($shop['total']) - $used * $unit);
+            $shop = [...$shop, ...$benefits[$index]];
         }
         unset($shop);
 

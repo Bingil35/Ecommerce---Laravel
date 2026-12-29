@@ -139,6 +139,14 @@ async function withPage(page, orders, check) {
                         const order = orders.find((item) =>
                             url.includes(item.id),
                         );
+                        if (url.endsWith('/confirm-received')) {
+                            order.status = 'COMPLETED';
+                            order.history.push({
+                                to_status: 'COMPLETED',
+                                created_at: '2026-12-29T08:00:00Z',
+                            });
+                            return {};
+                        }
                         order.reviews.push({
                             product_id: input.productId,
                             rating: input.rating,
@@ -149,7 +157,7 @@ async function withPage(page, orders, check) {
                         return {};
                     }
                     const parsed = new URL(url, 'http://localhost:8000');
-                    if (parsed.pathname === '/api/customer/orders') {
+                    if (parsed.pathname === '/api/customer/purchases') {
                         const status = parsed.searchParams.get('status');
                         return structuredClone({
                             data: orders.filter(
@@ -264,7 +272,7 @@ await test('customer list has images, prices, detail links and server-side statu
             );
             assert.equal(
                 requests.at(-1).url,
-                '/api/customer/orders?page=1&status=COMPLETED',
+                '/api/customer/purchases?page=1&status=COMPLETED',
             );
         },
     );
@@ -302,7 +310,7 @@ await test('cancellation asks for confirmation then refreshes the customer detai
         assert.deepEqual(
             requests.find((request) => request.method === 'PATCH'),
             {
-                url: '/api/customer/orders/pending-order',
+                url: '/api/customer/purchases/pending-order',
                 method: 'PATCH',
                 input: { status: 'CANCELLED' },
             },
@@ -311,6 +319,35 @@ await test('cancellation asks for confirmation then refreshes the customer detai
         assert.match(document.body.textContent, /Đã hoàn 10 Kala Xu/);
         assert.equal(button('Hủy đơn'), undefined);
     });
+});
+
+await test('receipt confirmation uses the shared order API and enables reviews after completion', async () => {
+    await withPage(
+        'order-detail',
+        [fixture('SHIPPING')],
+        async ({ requests }) => {
+            assert.equal(document.querySelector('form'), null);
+            await act(async () => button('Đã nhận hàng').click());
+            assert.ok(document.querySelector('[role="dialog"]'));
+            assert.equal(
+                requests.some((request) => request.method === 'POST'),
+                false,
+            );
+            await act(async () => button('Xác nhận đã nhận đủ hàng').click());
+            assert.deepEqual(
+                requests.find((request) => request.method === 'POST'),
+                {
+                    url: '/api/customer/orders/sub-orders/pending-order/confirm-received',
+                    method: 'POST',
+                    input: {},
+                },
+            );
+            assert.match(document.body.textContent, /Hoàn tất/);
+            assert.ok(document.querySelector('form'));
+            assert.equal(button('Đã nhận hàng'), undefined);
+            assert.equal(button('Hủy đơn'), undefined);
+        },
+    );
 });
 
 await test('completed order review submits the purchased product and displays pending moderation', async () => {
@@ -331,19 +368,17 @@ await test('completed order review submits the purchased product and displays pe
                 area.dispatchEvent(new Event('input', { bubbles: true }));
             });
             await act(async () =>
-                document
-                    .querySelector('form')
-                    .dispatchEvent(
-                        new Event('submit', {
-                            bubbles: true,
-                            cancelable: true,
-                        }),
-                    ),
+                document.querySelector('form').dispatchEvent(
+                    new Event('submit', {
+                        bubbles: true,
+                        cancelable: true,
+                    }),
+                ),
             );
             const request = requests.find((item) => item.method === 'POST');
             assert.equal(
                 request.url,
-                '/api/customer/orders/completed-order/reviews',
+                '/api/customer/purchases/completed-order/reviews',
             );
             assert.equal(request.input.productId, 'product-COMPLETED');
             assert.equal(request.input.rating, 3);

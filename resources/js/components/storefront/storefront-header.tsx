@@ -22,11 +22,11 @@ import {
 import { UserMenuContent } from '@/components/user-menu-content';
 import { useInitials } from '@/hooks/use-initials';
 import { parseSearch } from '@/lib/product-search';
-import { cart, home, login, register, search } from '@/routes';
+import { cart, home, login, register, search, wishlist } from '@/routes';
 import { index as catalog } from '@/routes/admin/catalog';
 
-// Thông báo, chat, yêu thích thuộc story khác: chưa có API nên chưa truyền count.
-// Có href thì là liên kết (giỏ hàng, SCRUM-92), chưa có thì là nút chờ story tương ứng.
+// Thông báo, chat thuộc story khác: chưa có API nên chưa truyền count.
+// Có href thì là liên kết (giỏ hàng SCRUM-92, yêu thích SCRUM-88), chưa có thì là nút chờ story tương ứng.
 function HeaderIcon({
     icon: Icon,
     label,
@@ -131,7 +131,7 @@ function SearchBox() {
 }
 
 export function StorefrontHeader() {
-    const { auth } = usePage().props;
+    const { auth, wishlistCount } = usePage().props;
     const getInitials = useInitials();
     const user = auth.user as typeof auth.user | null;
     const isAdmin = auth.roles.includes('ADMIN');
@@ -155,7 +155,16 @@ export function StorefrontHeader() {
                         label="Giỏ hàng"
                         href={cart.url()}
                     />
-                    <HeaderIcon icon={Heart} label="Yêu thích" />
+                    <HeaderIcon
+                        icon={Heart}
+                        label={
+                            wishlistCount
+                                ? `Yêu thích (${wishlistCount} sản phẩm)`
+                                : 'Yêu thích'
+                        }
+                        count={wishlistCount ?? undefined}
+                        href={wishlist.url()}
+                    />
                     {user ? (
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -188,7 +197,13 @@ export function StorefrontHeader() {
                                             </Link>
                                         </DropdownMenuItem>
                                         <DropdownMenuItem asChild>
-                                            <Link href="/manage/orders">
+                                            <Link
+                                                href={
+                                                    isAdmin
+                                                        ? '/manage/orders'
+                                                        : '/shop-owner/orders'
+                                                }
+                                            >
                                                 Quản lý đơn hàng
                                             </Link>
                                         </DropdownMenuItem>

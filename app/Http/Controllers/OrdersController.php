@@ -7,9 +7,11 @@ use App\Models\User;
 use App\Services\Cart\CustomerCart;
 use App\Services\Catalog\ProductCatalog;
 use App\Services\Orders\Checkout;
+use App\Services\Orders\CustomerOrders;
 use App\Services\Orders\CustomerReviews;
 use App\Services\Orders\OrderLifecycle;
 use App\Services\Orders\OrderQueries;
+use App\Services\Reviews\ProductReviews;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -40,7 +42,10 @@ class OrdersController
     {
         return str_starts_with($request->path(), 'manage/')
             ? Inertia::render('orders/index', ['management' => true])
-            : Inertia::render('storefront/orders')->withViewData(['appearance' => 'light', 'lightOnly' => true]);
+            : Inertia::render('storefront/orders', [
+                'updates' => app(CustomerOrders::class)->recentUpdates($this->user($request)),
+                'reviewUpdates' => app(ProductReviews::class)->recentNotifications($this->user($request)),
+            ])->withViewData(['appearance' => 'light', 'lightOnly' => true]);
     }
 
     public function index(Request $request, OrderQueries $orders): JsonResponse
@@ -66,7 +71,7 @@ class OrdersController
     public function image(Request $request, string $suborder, string $line, OrderQueries $orders): BinaryFileResponse
     {
         $orders->query($this->user($request))->where('s.id', $suborder)->firstOrFail();
-        $media = DB::table('order_lines as l')->join('product_variants as v', 'v.id', '=', 'l.variant_id')
+        $media = DB::table('orderdetails as l')->join('product_variants as v', 'v.id', '=', 'l.variant_id')
             ->join('product_media as m', 'm.product_id', '=', 'l.product_id')
             ->where('l.suborder_id', $suborder)->where('l.id', $line)->where('m.media_type', 'image')
             ->orderByRaw('CASE WHEN m.id = v.primary_media_id THEN 0 WHEN m.is_cover = 1 THEN 1 ELSE 2 END')
@@ -116,7 +121,7 @@ class OrdersController
     {
         abort_unless($this->user($request)->hasRole('ADMIN'), 403);
 
-        return ApiResponse::success('Đánh giá của khách hàng.', DB::table('customer_reviews')->orderByDesc('created_at')->orderBy('id')->paginate(20));
+        return ApiResponse::success('Đánh giá của khách hàng.', DB::table('productreviews')->orderByDesc('created_at')->orderBy('id')->paginate(20, ['*', 'content as body']));
     }
 
     public function moderate(Request $request, string $review, CustomerReviews $reviews): JsonResponse
@@ -131,7 +136,7 @@ class OrdersController
     {
         abort_unless(app(ProductCatalog::class)->visible($product), 404);
 
-        return ApiResponse::success('Đánh giá đã duyệt.', DB::table('customer_reviews')->where('product_id', $product)->where('status', 'APPROVED')
-            ->orderByDesc('created_at')->orderBy('id')->paginate(20, ['id', 'rating', 'body', 'created_at']));
+        return ApiResponse::success('Đánh giá đã duyệt.', DB::table('productreviews')->where('product_id', $product)->where('status', 'APPROVED')
+            ->orderByDesc('created_at')->orderBy('id')->paginate(20, ['id', 'rating', 'content as body', 'created_at']));
     }
 }

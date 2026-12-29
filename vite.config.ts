@@ -13,7 +13,11 @@ const testing = process.env.VITEST !== undefined;
 export default defineConfig({
     test: {
         // These suites are run separately by `npm run test:frontend` (node --test).
-        exclude: [...configDefaults.exclude, 'tests/Frontend/**'],
+        exclude: [
+            ...configDefaults.exclude,
+            'tests/Frontend/**',
+            '**/.codex/**',
+        ],
     },
     plugins: testing
         ? []

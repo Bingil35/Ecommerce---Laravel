@@ -67,13 +67,13 @@ class KalaPoints
         $user = (int) $sub->user_id;
         $policy = $sub->points_policy === null ? config('kala') : json_decode($sub->points_policy, true, flags: JSON_THROW_ON_ERROR);
         if ($event->to === 'COMPLETED') {
-            $points = intdiv(Money::cents((string) $sub->total), (int) $policy['earn_vnd_per_point'] * 100);
+            $points = intdiv(Money::cents((string) $sub->total_amount), (int) $policy['earn_vnd_per_point'] * 100);
             $this->record($user, $points, 'ORDER_REWARD', $sub->id, 'Hoàn tất đơn '.$sub->id);
         }
         if (in_array($event->to, ['CANCELLED', 'RETURNED'], true)) {
             $this->reverse($user, 'REDEEM', $sub->id);
             $this->reverse($user, 'ORDER_REWARD', $sub->id);
-            foreach (DB::table('customer_reviews')->where('suborder_id', $sub->id)->pluck('id') as $review) {
+            foreach (DB::table('productreviews')->where('suborder_id', $sub->id)->pluck('id') as $review) {
                 $this->reverse($user, 'REVIEW_REWARD', $review);
             }
         }
@@ -81,11 +81,11 @@ class KalaPoints
 
     public function review(CustomerReviewModerated $event): void
     {
-        $review = DB::table('customer_reviews')->where('id', $event->reviewId)->first();
+        $review = DB::table('productreviews')->where('id', $event->reviewId)->first();
         if ($review === null || $review->user_id === null) {
             return;
         }
-        if ($event->status === 'APPROVED' && DB::table('suborders')->where('id', $review->suborder_id)->where('status', 'COMPLETED')->exists()) {
+        if ($event->status === 'APPROVED' && DB::table('suborders')->where('id', $review->suborder_id)->where('status', 'DELIVERED')->exists()) {
             $this->record((int) $review->user_id, (int) config('kala.review_points'), 'REVIEW_REWARD', $review->id, 'Đánh giá đã duyệt '.$review->id);
         } elseif ($event->status === 'REJECTED') {
             $this->reverse((int) $review->user_id, 'REVIEW_REWARD', $review->id);

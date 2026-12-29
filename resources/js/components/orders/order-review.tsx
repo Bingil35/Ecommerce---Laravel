@@ -59,7 +59,7 @@ export function ProductReview({
                 setError('');
                 try {
                     await cartRequest(
-                        `/api/customer/orders/${suborder}/reviews`,
+                        `/api/customer/purchases/${suborder}/reviews`,
                         'POST',
                         { productId: product, rating, body },
                     );

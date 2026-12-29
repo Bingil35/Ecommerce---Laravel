@@ -1,5 +1,4 @@
 import { Head, Link } from '@inertiajs/react';
-import { CustomerReviews } from '@/components/storefront/customer-reviews';
 import { OfferStatus } from '@/components/storefront/flash-sales';
 import { ChevronRight, MapPin, Star, Store } from 'lucide-react';
 import { useState } from 'react';
@@ -10,9 +9,11 @@ import {
     ProductGridSkeleton,
 } from '@/components/storefront/product-grid';
 import { ProductGallery } from '@/components/storefront/product-gallery';
+import { ProductReviews } from '@/components/storefront/product-reviews';
 import { SectionHeading } from '@/components/storefront/section-heading';
 import { StorefrontShell } from '@/components/storefront/storefront-shell';
 import { VariantPicker } from '@/components/storefront/variant-picker';
+import { WishlistButton } from '@/components/storefront/wishlist-button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePublicApi } from '@/hooks/use-public-api';
 import {
@@ -22,6 +23,7 @@ import {
 } from '@/lib/product-variants';
 import type { Selection } from '@/lib/product-variants';
 import { discountPercent, formatNumber, formatPrice } from '@/lib/storefront';
+import { useWishlistStatuses } from '@/lib/wishlist-status';
 import { home, products } from '@/routes';
 import {
     related as relatedApi,
@@ -51,10 +53,6 @@ export default function ProductPage({ slug }: { slug: string }) {
                     // key: sang sản phẩm khác (ví dụ từ mục liên quan) thì chọn lại biến thể từ đầu.
                     <>
                         <ProductView key={product.id} product={product} />
-                        <CustomerReviews
-                            key={`reviews-${product.id}`}
-                            productId={product.id}
-                        />
                     </>
                 ) : (
                     <ProductSkeleton />
@@ -84,6 +82,7 @@ function ProductView({ product }: { product: PublicProductDetail }) {
         variant?.flashSale?.purchasableQuantity ?? Number.MAX_SAFE_INTEGER,
     );
     const lastCategory = product.categoryTrail.at(-1);
+    const isWishlisted = useWishlistStatuses([product.id]);
     // Sản phẩm cũ hoặc dữ liệu mẫu có thể chỉ có ảnh đại diện mà chưa có media.
     const media =
         product.media.length > 0 || !product.thumbnailUrl
@@ -173,12 +172,20 @@ function ProductView({ product }: { product: PublicProductDetail }) {
                                 ))}
                             </ul>
                         )}
-                        <h1
-                            id="product-name"
-                            className="text-2xl font-bold break-words text-kala-navy"
-                        >
-                            {product.name}
-                        </h1>
+                        <div className="flex items-start justify-between gap-3">
+                            <h1
+                                id="product-name"
+                                className="min-w-0 text-2xl font-bold break-words text-kala-navy"
+                            >
+                                {product.name}
+                            </h1>
+                            <WishlistButton
+                                productId={product.id}
+                                active={isWishlisted(product.id)}
+                                size="lg"
+                                className="mt-0.5 border border-kala-field-border/70"
+                            />
+                        </div>
                         <p className="flex items-center gap-1.5 text-sm text-kala-muted">
                             {product.ratingCount > 0 ? (
                                 <>
@@ -191,8 +198,13 @@ function ProductView({ product }: { product: PublicProductDetail }) {
                                             1,
                                         )}
                                     </span>
-                                    ({formatNumber(product.ratingCount)} đánh
-                                    giá)
+                                    <a
+                                        href="#product-reviews"
+                                        className="hover:text-kala-blue hover:underline"
+                                    >
+                                        ({formatNumber(product.ratingCount)}{' '}
+                                        đánh giá)
+                                    </a>
                                 </>
                             ) : (
                                 'Chưa có đánh giá'
@@ -333,6 +345,8 @@ function ProductView({ product }: { product: PublicProductDetail }) {
                     </p>
                 )}
             </section>
+
+            <ProductReviews slug={product.slug} />
         </article>
     );
 }

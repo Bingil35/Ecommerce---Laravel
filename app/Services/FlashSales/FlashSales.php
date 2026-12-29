@@ -107,7 +107,7 @@ class FlashSales
         if ($event->to !== 'CANCELLED') {
             return;
         }
-        $reservations = DB::table('flash_reservations as r')->join('order_lines as l', 'l.id', '=', 'r.order_line_id')
+        $reservations = DB::table('flash_reservations as r')->join('orderdetails as l', 'l.id', '=', 'r.order_line_id')
             ->where('l.suborder_id', $event->suborderId)->whereNull('r.released_at')->orderBy('r.offer_id')->lockForUpdate()->get(['r.*']);
         foreach ($reservations as $reservation) {
             $released = DB::table('flash_reservations')->where('id', $reservation->id)->whereNull('released_at')->update(['released_at' => now()]);

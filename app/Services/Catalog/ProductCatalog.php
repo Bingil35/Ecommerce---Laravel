@@ -49,6 +49,22 @@ class ProductCatalog
         return $this->listed()->where('products.id', $product)->exists();
     }
 
+    /**
+     * @param  Collection<int, string>  $variantIds
+     * @return Collection<string, list<array{name: string, value: string}>>
+     */
+    public function variantOptions(Collection $variantIds): Collection
+    {
+        return DB::table('variant_option_values as m')
+            ->join('product_option_values as ov', 'ov.id', '=', 'm.option_value_id')
+            ->join('product_options as o', 'o.id', '=', 'ov.product_option_id')
+            ->whereIn('m.variant_id', $variantIds)
+            ->orderBy('o.sort_order')->orderBy('o.id')->orderBy('ov.sort_order')->orderBy('ov.id')
+            ->get(['m.variant_id', 'o.name', 'ov.value'])->groupBy('variant_id')
+            ->map(fn (Collection $options) => array_values($options
+                ->map(fn (stdClass $option) => ['name' => (string) $option->name, 'value' => (string) $option->value])->all()));
+    }
+
     /** @param list<string> $products */
     public function assertReady(array $products): void
     {
