@@ -13,6 +13,7 @@ import { formatPrice } from '@/lib/storefront';
 
 type Order = {
     id: string;
+    order_code: string;
     status: string;
     shop_name: string;
     total: string;
@@ -78,7 +79,9 @@ export default function Orders({ management }: { management: boolean }) {
                             <h2 className="font-bold">
                                 {order.shop_name} — {labels[order.status]}
                             </h2>
-                            <p className="text-xs break-all">{order.id}</p>
+                            <p className="text-xs break-all">
+                                {order.order_code}
+                            </p>
                             <p>
                                 {order.address.recipient_name}:{' '}
                                 {order.address.address_detail},{' '}

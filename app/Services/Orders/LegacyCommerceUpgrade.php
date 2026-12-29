@@ -93,7 +93,7 @@ class LegacyCommerceUpgrade
                     'recipient_name' => $copy['recipient_name'], 'recipient_phone' => $copy['recipient_phone'],
                     'recipient_city' => $copy['province_city'], 'ward' => $copy['ward'], 'address_detail' => $copy['address_detail']]);
                 DB::table('orders')->insert(['id' => $order->id, 'user_id' => $order->user_id, 'payment_id' => $payment,
-                    'order_code' => 'DH-'.strtoupper(str_replace('-', '', $order->id)), 'idempotency_key' => $order->idempotency_key,
+                    'order_code' => OrderCode::generate($order->created_at), 'idempotency_key' => $order->idempotency_key,
                     'quote_id' => $order->quote_id, 'created_at' => $order->created_at, 'updated_at' => $order->updated_at]);
                 foreach (DB::table('legacy_suborders')->where('order_id', $order->id)->get() as $sub) {
                     $discount = Money::cents((string) $sub->coupon_discount) + Money::cents((string) $sub->points_discount);

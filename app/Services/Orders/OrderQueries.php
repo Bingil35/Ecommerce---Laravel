@@ -29,7 +29,7 @@ class OrderQueries
             $query->where('o.user_id', $user->id);
         }
 
-        return $query->select('s.*', 'pay.payment_method', 'sh.shop_name', 'a.recipient_name', 'a.recipient_phone',
+        return $query->select('s.*', 'o.order_code', 'pay.payment_method', 'sh.shop_name', 'a.recipient_name', 'a.recipient_phone',
             'a.address_detail', 'a.ward', 'a.recipient_city')
             ->selectRaw('s.total_amount as total, (s.discount_amount - s.points_discount) as coupon_discount');
     }

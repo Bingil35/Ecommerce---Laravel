@@ -30,6 +30,7 @@ export type OrderReview = {
 export type CustomerOrder = {
     id: string;
     order_id: string;
+    order_code: string;
     status: OrderStatus;
     shop_name: string;
     created_at: string;

@@ -67,7 +67,7 @@ class Checkout
                 'recipient_name' => $quote['address']['recipient_name'], 'recipient_phone' => $quote['address']['recipient_phone'],
                 'recipient_city' => $quote['address']['province_city'], 'ward' => $quote['address']['ward'], 'address_detail' => $quote['address']['address_detail']]);
             DB::table('orders')->insert(['id' => $order, 'user_id' => $buyer->id, 'idempotency_key' => $key, 'quote_id' => $quoteId,
-                'payment_id' => $payment, 'order_code' => 'DH'.now()->format('ymd').'-'.strtoupper(Str::random(6)),
+                'payment_id' => $payment, 'order_code' => OrderCode::generate(),
                 'subtotal' => Money::decimal($subtotal), 'discount_amount' => Money::decimal($subtotal - Money::cents($quote['total'])),
                 'total_amount' => $quote['total'], 'created_at' => now(), 'updated_at' => now()]);
             foreach ($quote['shops'] as $shop) {
