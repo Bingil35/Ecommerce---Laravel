@@ -9,11 +9,14 @@ use App\Services\Catalog\ProductCatalog;
 use App\Services\Orders\Checkout;
 use App\Services\Orders\CustomerReviews;
 use App\Services\Orders\OrderLifecycle;
+use App\Services\Orders\OrderQueries;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class OrdersController
 {
@@ -38,29 +41,31 @@ class OrdersController
         return Inertia::render('orders/index', ['management' => str_starts_with($request->path(), 'manage/')]);
     }
 
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, OrderQueries $orders): JsonResponse
     {
-        $user = $this->user($request);
-        $manage = str_contains($request->path(), '/manage/');
-        $query = DB::table('suborders as s')->join('orders as o', 'o.id', '=', 's.order_id')->join('shops as sh', 'sh.id', '=', 's.shop_id');
-        if ($manage) {
-            abort_unless($user->hasRole('ADMIN', 'SHOP_OWNER'), 403);
-            if (! $user->hasRole('ADMIN')) {
-                $query->where('sh.owner_user_id', $user->id);
-            }
-        } else {
-            $query->where('o.user_id', $user->id);
-        }
-        $orders = $query->select('s.*', 'o.address', 'o.payment_method', 'sh.shop_name')->orderByDesc('s.created_at')->orderBy('s.id')->paginate(20);
-        $orders->getCollection()->transform(function ($sub) {
-            $sub->address = json_decode($sub->address, true, flags: JSON_THROW_ON_ERROR);
-            $sub->lines = DB::table('order_lines')->where('suborder_id', $sub->id)->get();
-            $sub->reviews = DB::table('customer_reviews')->where('suborder_id', $sub->id)->get(['product_id', 'status']);
+        $input = $request->validate(['status' => ['nullable', 'in:PENDING,CONFIRMED,SHIPPING,COMPLETED,CANCELLED,RETURNED']]);
 
-            return $sub;
-        });
+        return ApiResponse::success('Danh sách đơn hàng.', $orders->listing($this->user($request), str_contains($request->path(), '/manage/'), $input['status'] ?? null));
+    }
 
-        return ApiResponse::success('Danh sách đơn hàng.', $orders);
+    public function show(Request $request, string $suborder, OrderQueries $orders): JsonResponse
+    {
+        return ApiResponse::success('Chi tiết đơn hàng.', $orders->find($this->user($request), $suborder));
+    }
+
+    public function image(Request $request, string $suborder, string $line, OrderQueries $orders): BinaryFileResponse
+    {
+        $orders->query($this->user($request))->where('s.id', $suborder)->firstOrFail();
+        $media = DB::table('order_lines as l')->join('product_variants as v', 'v.id', '=', 'l.variant_id')
+            ->join('product_media as m', 'm.product_id', '=', 'l.product_id')
+            ->where('l.suborder_id', $suborder)->where('l.id', $line)->where('m.media_type', 'image')
+            ->orderByRaw('CASE WHEN m.id = v.primary_media_id THEN 0 WHEN m.is_cover = 1 THEN 1 ELSE 2 END')
+            ->orderBy('m.sort_order')->first(['m.path']);
+        abort_if($media === null, 404);
+        $path = Storage::disk('local')->path($media->path);
+        abort_unless(is_file($path), 404);
+
+        return new BinaryFileResponse($path, headers: ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff'], public: false, contentDisposition: 'inline');
     }
 
     public function quote(Request $request, Checkout $checkout): JsonResponse
