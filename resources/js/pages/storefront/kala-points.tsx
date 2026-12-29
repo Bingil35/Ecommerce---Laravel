@@ -2,6 +2,8 @@ import { Head } from '@inertiajs/react';
 import { useState } from 'react';
 import { CommerceShell, Pager, useCommerce } from '@/components/commerce';
 import type { Page } from '@/components/commerce';
+import { DailyCheckInCard } from '@/components/storefront/daily-check-in';
+import type { DailyCheckInStatus } from '@/types/kala-check-in';
 
 type Entry = {
     id: string;
@@ -15,9 +17,11 @@ type Entry = {
 type Balance = {
     balance: number;
     available: number;
+    dailyCheckIn: DailyCheckInStatus;
     transactions: Page<Entry>;
 };
 const kinds: Record<string, string> = {
+    DAILY_CHECK_IN: 'Thưởng điểm danh hằng ngày',
     ORDER_REWARD: 'Thưởng mua hàng',
     REVIEW_REWARD: 'Thưởng đánh giá',
     REDEEM: 'Đổi Xu giảm giá',
@@ -27,13 +31,36 @@ const kinds: Record<string, string> = {
 };
 export default function KalaPoints() {
     const [page, setPage] = useState(1);
-    const { data, error } = useCommerce<Balance>(
+    const { data, error, load, setData } = useCommerce<Balance>(
         `/api/customer/kala-xu?page=${page}`,
     );
     return (
         <>
             <Head title="Kala Xu" />
             <CommerceShell title="Kala Xu của bạn">
+                {data?.dailyCheckIn && (
+                    <DailyCheckInCard
+                        state={data.dailyCheckIn}
+                        onRefresh={load}
+                        onClaimed={async (result) => {
+                            setData((current) =>
+                                current
+                                    ? {
+                                          ...current,
+                                          balance: result.balance,
+                                          available: Math.max(
+                                              0,
+                                              result.balance,
+                                          ),
+                                          dailyCheckIn: result.dailyCheckIn,
+                                      }
+                                    : current,
+                            );
+                            if (page !== 1) setPage(1);
+                            else await load();
+                        }}
+                    />
+                )}
                 <div className="space-y-5 rounded-xl bg-white p-5">
                     <p className="text-3xl font-bold text-kala-blue">
                         {data?.balance ?? '…'} Xu

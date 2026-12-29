@@ -44,7 +44,7 @@ export function useCommerce<T>(url: string) {
     useEffect(() => {
         void load();
     }, [load]);
-    return { data, error, load };
+    return { data, error, load, setData };
 }
 
 export function Pager({
